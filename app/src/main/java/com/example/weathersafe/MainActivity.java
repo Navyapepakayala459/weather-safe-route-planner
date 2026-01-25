@@ -51,6 +51,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        // Initialize Places API
+        // Initialize Places API
+
+
+
+
 
         SupportMapFragment mapFragment =
                 (SupportMapFragment) getSupportFragmentManager()
@@ -312,11 +318,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         for (int i = 0; i < path.size(); i += step) {
             LatLng p = path.get(i);
-            fetchNearbyPlaces(p.latitude, p.longitude);
+            fetchCityFromLatLng(p.latitude, p.longitude);
+
         }
     }
 
-    private void fetchNearbyPlaces(double lat, double lon) {
+    private void fetchNearbyPlaces(double lat, double lon)
+
+    {
 
         String apiKey = "YOUR_GOOGLE_MAPS_API_KEY";
         String types = "restaurant|gas_station|hospital";
@@ -365,6 +374,70 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             }
         });
     }
+    private void fetchCityFromLatLng(double lat, double lon) {
+
+        String apiKey = getString(R.string.google_maps_api_key);
+
+        String url = "https://maps.googleapis.com/maps/api/geocode/json"
+                + "?latlng=" + lat + "," + lon
+                + "&key=" + apiKey;
+
+        Request request = new Request.Builder().url(url).build();
+
+        client.newCall(request).enqueue(new Callback() {
+
+            @Override public void onFailure(Call call, IOException e) {}
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+
+                if (!response.isSuccessful()) return;
+
+                JsonObject json = JsonParser.parseString(
+                        response.body().string()).getAsJsonObject();
+
+                JsonArray results = json.getAsJsonArray("results");
+                if (results.size() == 0) return;
+
+                JsonObject first = results.get(0).getAsJsonObject();
+
+                // ✅ city center location
+                JsonObject location = first
+                        .getAsJsonObject("geometry")
+                        .getAsJsonObject("location");
+
+                double cityLat = location.get("lat").getAsDouble();
+                double cityLng = location.get("lng").getAsDouble();
+
+                String cityName = "City";
+                JsonArray components = first.getAsJsonArray("address_components");
+
+                for (int i = 0; i < components.size(); i++) {
+                    JsonObject comp = components.get(i).getAsJsonObject();
+                    JsonArray types = comp.getAsJsonArray("types");
+
+                    for (int j = 0; j < types.size(); j++) {
+                        String t = types.get(j).getAsString();
+                        if (t.equals("locality") || t.equals("administrative_area_level_2")) {
+                            cityName = comp.get("long_name").getAsString();
+                            break;
+                        }
+                    }
+                }
+
+                final String finalCityName = cityName;
+                final LatLng cityLatLng = new LatLng(cityLat, cityLng);
+
+                runOnUiThread(() -> {
+                    googleMap.addMarker(new MarkerOptions()
+                            .position(cityLatLng)
+                            .title(finalCityName)
+                            .snippet("City Center"));
+                });
+            }
+        });
+    }
+
 
     // ---------------- POLYLINE DECODER ----------------
     private List<LatLng> decodePoly(String encoded) {
