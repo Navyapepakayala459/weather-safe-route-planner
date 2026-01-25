@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Weather Safe</string>
     <string name="weatherapi_api_key">28ec881162da41008e393245262501</string>
+    <string name="google_maps_api_key">AIzaSyCq4MqVnl3ZdgFZedt-PYtLz0Hf5GoA-sA</string>
+
 </resources>
