@@ -94,13 +94,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         placeMarkers.clear();
         safestRoute = null;
 
-        String apiKey = "AIzaSyCq4MqVnl3ZdgFZedt-PYtLz0Hf5GoA-sA";
+        String googleApiKey = "AIzaSyCq4MqVnl3ZdgFZedt-PYtLz0Hf5GoA-sA";
 
         String url = "https://maps.googleapis.com/maps/api/directions/json"
                 + "?origin=" + source
                 + "&destination=" + destination
                 + "&alternatives=true"
-                + "&key=" + apiKey;
+                + "&key=" + googleApiKey;
 
         Request request = new Request.Builder().url(url).build();
 
@@ -142,7 +142,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         Polyline polyline = googleMap.addPolyline(
                 new PolylineOptions()
                         .addAll(path)
-                        .color(0xFF1E88E5) // BLUE for normal routes
+                        .color(0xFF1E88E5)
                         .width(6)
         );
 
@@ -157,7 +157,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         calculateRisk(path, polyline);
     }
 
-    // ---------------- WEATHER RISK ----------------
+    // ---------------- WEATHER RISK (WeatherAPI.com) ----------------
     private void calculateRisk(List<LatLng> path, Polyline polyline) {
 
         int samplePoints = 5;
@@ -171,13 +171,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void fetchWeatherRisk(double lat, double lon, Polyline polyline) {
 
-        String apiKey = getString(R.string.weather_api_key);
+        String apiKey = getString(R.string.weatherapi_api_key);
 
-        String url = "https://api.openweathermap.org/data/2.5/weather"
-                + "?lat=" + lat
-                + "&lon=" + lon
-                + "&units=metric"
-                + "&appid=" + apiKey;
+        String url = "https://api.weatherapi.com/v1/current.json"
+                + "?key=" + apiKey
+                + "&q=" + lat + "," + lon
+                + "&aqi=no";
 
         Request request = new Request.Builder().url(url).build();
 
@@ -193,16 +192,19 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 JsonObject json = JsonParser.parseString(
                         response.body().string()).getAsJsonObject();
 
-                double temp = json.getAsJsonObject("main").get("temp").getAsDouble();
-                double wind = json.getAsJsonObject("wind").get("speed").getAsDouble();
-                String condition = json.getAsJsonArray("weather")
-                        .get(0).getAsJsonObject().get("main").getAsString();
+                JsonObject current = json.getAsJsonObject("current");
+
+                double temp = current.get("temp_c").getAsDouble();
+                double wind = current.get("wind_kph").getAsDouble();
+                String condition = current
+                        .getAsJsonObject("condition")
+                        .get("text").getAsString();
 
                 int risk = routeRisk.get(polyline);
 
-                if (condition.equalsIgnoreCase("Rain")
-                        || condition.equalsIgnoreCase("Thunderstorm")) risk += 5;
-                if (wind > 15) risk += 3;
+                if (condition.toLowerCase().contains("rain")
+                        || condition.toLowerCase().contains("storm")) risk += 5;
+                if (wind > 40) risk += 3;
                 if (temp > 40) risk += 2;
 
                 routeRisk.put(polyline, risk);
@@ -230,28 +232,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         safestRoute = best;
 
-        // Reset all routes
         for (Polyline p : allRoutes) {
-            p.setColor(0xFF1E88E5); // BLUE
+            p.setColor(0xFF1E88E5);
             p.setWidth(6);
         }
 
-        // Highlight safest
-        safestRoute.setColor(0xFF2E7D32); // GREEN
+        safestRoute.setColor(0xFF2E7D32);
         safestRoute.setWidth(12);
 
-        // Remove old weather markers
         for (Marker m : weatherMarkers) m.remove();
         weatherMarkers.clear();
 
-        // Remove old place markers
         for (Marker m : placeMarkers) m.remove();
         placeMarkers.clear();
 
-        // Show weather only on safest route
         showWeatherMarkers(safestRoute.getPoints());
-
-        // ✅ SHOW PLACES (Restaurants, Gas Stations, Hospitals) along safest route
         showPlacesAlongRoute(safestRoute.getPoints());
     }
 
@@ -268,13 +263,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void fetchWeatherMarker(double lat, double lon) {
 
-        String apiKey = getString(R.string.weather_api_key);
+        String apiKey = getString(R.string.weatherapi_api_key);
 
-        String url = "https://api.openweathermap.org/data/2.5/weather"
-                + "?lat=" + lat
-                + "&lon=" + lon
-                + "&units=metric"
-                + "&appid=" + apiKey;
+        String url = "https://api.weatherapi.com/v1/current.json"
+                + "?key=" + apiKey
+                + "&q=" + lat + "," + lon
+                + "&aqi=no";
 
         Request request = new Request.Builder().url(url).build();
 
@@ -290,9 +284,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 JsonObject json = JsonParser.parseString(
                         response.body().string()).getAsJsonObject();
 
-                double temp = json.getAsJsonObject("main").get("temp").getAsDouble();
-                String condition = json.getAsJsonArray("weather")
-                        .get(0).getAsJsonObject().get("main").getAsString();
+                JsonObject current = json.getAsJsonObject("current");
+
+                double temp = current.get("temp_c").getAsDouble();
+                String condition = current
+                        .getAsJsonObject("condition")
+                        .get("text").getAsString();
 
                 runOnUiThread(() -> {
                     Marker m = googleMap.addMarker(
@@ -307,7 +304,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
     }
 
-    // ---------------- PLACES API ----------------
+    // ---------------- PLACES ----------------
     private void showPlacesAlongRoute(List<LatLng> path) {
 
         int samplePoints = 5;
@@ -322,7 +319,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void fetchNearbyPlaces(double lat, double lon) {
 
         String apiKey = "YOUR_GOOGLE_MAPS_API_KEY";
-        // Example types: restaurant, gas_station, hospital
         String types = "restaurant|gas_station|hospital";
 
         String url = "https://maps.googleapis.com/maps/api/place/nearbysearch/json"
@@ -352,17 +348,18 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         JsonObject place = results.get(i).getAsJsonObject();
                         JsonObject loc = place.getAsJsonObject("geometry")
                                 .getAsJsonObject("location");
-                        LatLng latLng = new LatLng(loc.get("lat").getAsDouble(),
+                        LatLng latLng = new LatLng(
+                                loc.get("lat").getAsDouble(),
                                 loc.get("lng").getAsDouble());
                         String name = place.get("name").getAsString();
-                        String type = place.getAsJsonArray("types")
-                                .get(0).getAsString();
+                        String type = place.getAsJsonArray("types").get(0).getAsString();
 
-                        Marker marker = googleMap.addMarker(new MarkerOptions()
-                                .position(latLng)
-                                .title(name)
-                                .snippet(type));
-                        placeMarkers.add(marker);
+                        placeMarkers.add(
+                                googleMap.addMarker(new MarkerOptions()
+                                        .position(latLng)
+                                        .title(name)
+                                        .snippet(type))
+                        );
                     }
                 });
             }
