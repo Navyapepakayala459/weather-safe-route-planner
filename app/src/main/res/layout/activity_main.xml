@@ -53,8 +53,44 @@
             android:id="@+id/routeButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Show Route"
+            android:text="Analyze Routes"
             android:layout_marginTop="10dp"/>
+    </LinearLayout>
+
+    <!-- Bottom route selection options -->
+    <LinearLayout
+        android:id="@+id/routeOptionsLayout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="horizontal"
+        android:padding="8dp"
+        android:gravity="center"
+        android:background="#EEFFFFFF"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/btnWeatherRoute"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Weather Safe"/>
+
+        <Button
+            android:id="@+id/btnFastestRoute"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="6dp"
+            android:text="Fastest"/>
+
+        <Button
+            android:id="@+id/btnTrafficRoute"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Less Traffic"/>
     </LinearLayout>
 
 </FrameLayout>
