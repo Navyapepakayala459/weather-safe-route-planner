@@ -318,10 +318,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         client.newCall(new Request.Builder().url(url).build())
                 .enqueue(new Callback() {
-                    @Override public void onFailure(Call call, IOException e) {}
+
+                    @Override
+                    public void onFailure(Call call, IOException e) {
+                    }
 
                     @Override
                     public void onResponse(Call call, Response response) throws IOException {
+
                         if (!response.isSuccessful()) return;
 
                         JsonArray results = JsonParser.parseString(
@@ -331,22 +335,28 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                         runOnUiThread(() -> {
                             for (int i = 0; i < results.size(); i++) {
+
                                 JsonObject loc = results.get(i)
                                         .getAsJsonObject()
                                         .get("geometry").getAsJsonObject()
                                         .get("location").getAsJsonObject();
 
-                                placeMarkers.add(
-                                        googleMap.addMarker(new MarkerOptions()
-                                                .position(new LatLng(
-                                                        loc.get("lat").getAsDouble(),
-                                                        loc.get("lng").getAsDouble()))
-                                        );
+                                double latPlace = loc.get("lat").getAsDouble();
+                                double lonPlace = loc.get("lng").getAsDouble();
+
+                                Marker m = googleMap.addMarker(
+                                        new MarkerOptions()
+                                                .position(new LatLng(latPlace, lonPlace))
+                                                .title("Nearby Place")
+                                );
+
+                                placeMarkers.add(m);
                             }
                         });
                     }
                 });
     }
+
 
     // ---------------- POLYLINE DECODER ----------------
     private List<LatLng> decodePoly(String encoded) {
