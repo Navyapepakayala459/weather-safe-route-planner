@@ -153,7 +153,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     int duration = leg.getAsJsonObject("duration").get("value").getAsInt();
                     int distance = leg.getAsJsonObject("distance").get("value").getAsInt();
 
-                    List<LatLng> path = decodePoly(points);
+                    List<LatLng> path = decodePolyline(points);
+
 
                     RouteInfo info = new RouteInfo();
                     info.path = path;
@@ -370,34 +371,46 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     // ================= POLYLINE DECODER =================
-    private List<LatLng> decodePoly(String encoded) {
+    private List<LatLng> decodePolyline(String encoded) {
 
         List<LatLng> poly = new ArrayList<>();
-        int index = 0, lat = 0, lng = 0;
+        int index = 0, len = encoded.length();
+        int lat = 0, lng = 0;
 
-        while (index < encoded.length()) {
+        while (index < len) {
 
             int b, shift = 0, result = 0;
+
+            // Decode latitude
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
 
-            lat += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            int dlat = ((result & 1) != 0) ? ~(result >> 1) : (result >> 1);
+            lat += dlat;
 
+            // Decode longitude
             shift = 0;
             result = 0;
+
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
 
-            lng += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            int dlng = ((result & 1) != 0) ? ~(result >> 1) : (result >> 1);
+            lng += dlng;
 
-            poly.add(new LatLng(lat / 1E5, lng / 1E5));
+            LatLng p = new LatLng(
+                    lat / 1E5,
+                    lng / 1E5
+            );
+            poly.add(p);
         }
+
         return poly;
     }
 
