@@ -22,7 +22,6 @@
         android:padding="12dp"
         android:background="#CCFFFFFF">
 
-        <!-- SOURCE -->
         <AutoCompleteTextView
             android:id="@+id/sourceEditText"
             android:layout_width="match_parent"
@@ -35,7 +34,11 @@
             android:inputType="text"
             android:completionThreshold="1"/>
 
-        <!-- DESTINATION -->
+
+
+
+
+
         <AutoCompleteTextView
             android:id="@+id/destinationEditText"
             android:layout_width="match_parent"
@@ -48,6 +51,10 @@
             android:padding="10dp"
             android:inputType="text"
             android:completionThreshold="1"/>
+
+
+
+
 
         <Button
             android:id="@+id/routeButton"
@@ -90,7 +97,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Less Traffic"/>
+            android:text="Fuel Efficient"/>
     </LinearLayout>
 
 </FrameLayout>
