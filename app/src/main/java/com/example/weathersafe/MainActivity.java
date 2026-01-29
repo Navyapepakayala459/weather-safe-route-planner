@@ -2,8 +2,10 @@ package com.example.weathersafe;
 
 import androidx.appcompat.app.AppCompatActivity;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import com.google.android.gms.maps.CameraUpdateFactory;
@@ -13,7 +15,6 @@ import com.google.android.gms.maps.SupportMapFragment;
 import com.google.android.gms.maps.model.LatLng;
 import com.google.android.gms.maps.model.Marker;
 import com.google.android.gms.maps.model.MarkerOptions;
-import com.google.android.gms.maps.model.Polyline;
 import com.google.android.gms.maps.model.PolylineOptions;
 
 import okhttp3.Call;
@@ -28,24 +29,30 @@ import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public class MainActivity extends AppCompatActivity implements OnMapReadyCallback {
 
     private EditText sourceEditText, destinationEditText;
-    private Button routeButton;
+    private Button routeButton, btnWeatherRoute, btnFastestRoute, btnTrafficRoute;
+    private LinearLayout routeOptionsLayout;
     private GoogleMap googleMap;
 
     private final OkHttpClient client = new OkHttpClient();
 
-    private final List<Polyline> allRoutes = new ArrayList<>();
-    private final Map<Polyline, Integer> routeRisk = new HashMap<>();
+    private final List<RouteInfo> allRoutes = new ArrayList<>();
     private final List<Marker> weatherMarkers = new ArrayList<>();
     private final List<Marker> placeMarkers = new ArrayList<>();
 
-    private Polyline safestRoute;
+    private int pendingWeatherCalls = 0;
+
+    // ---------------- ROUTE MODEL ----------------
+    static class RouteInfo {
+        List<LatLng> path;
+        int weatherRisk = 0;
+        int duration = Integer.MAX_VALUE;
+        int trafficDuration = Integer.MAX_VALUE;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,25 +68,42 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         SupportMapFragment mapFragment =
                 (SupportMapFragment) getSupportFragmentManager()
                         .findFragmentById(R.id.map);
-
-        if (mapFragment != null) {
-            mapFragment.getMapAsync(this);
-        }
+        if (mapFragment != null) mapFragment.getMapAsync(this);
 
         sourceEditText = findViewById(R.id.sourceEditText);
         destinationEditText = findViewById(R.id.destinationEditText);
         routeButton = findViewById(R.id.routeButton);
 
+        routeOptionsLayout = findViewById(R.id.routeOptionsLayout);
+        btnWeatherRoute = findViewById(R.id.btnWeatherRoute);
+        btnFastestRoute = findViewById(R.id.btnFastestRoute);
+        btnTrafficRoute = findViewById(R.id.btnTrafficRoute);
+
         routeButton.setOnClickListener(v -> {
             String source = sourceEditText.getText().toString().trim();
-            String destination = destinationEditText.getText().toString().trim();
+            String dest = destinationEditText.getText().toString().trim();
 
-            if (source.isEmpty() || destination.isEmpty()) {
+            if (source.isEmpty() || dest.isEmpty()) {
                 Toast.makeText(this, "Enter source and destination", Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            drawRoutes(source, destination);
+            analyzeRoutes(source, dest);
+        });
+
+        btnWeatherRoute.setOnClickListener(v -> {
+            highlight(btnWeatherRoute);
+            showSelectedRoute(getWeatherSafeRoute());
+        });
+
+        btnFastestRoute.setOnClickListener(v -> {
+            highlight(btnFastestRoute);
+            showSelectedRoute(getFastestRoute());
+        });
+
+        btnTrafficRoute.setOnClickListener(v -> {
+            highlight(btnTrafficRoute);
+            showSelectedRoute(getLeastTrafficRoute());
         });
     }
 
@@ -90,306 +114,189 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 new LatLng(20.5937, 78.9629), 5f));
     }
 
-    // ---------------- ROUTES ----------------
-    private void drawRoutes(String source, String destination) {
+    // ---------------- ROUTE ANALYSIS ----------------
+    private void analyzeRoutes(String source, String destination) {
 
         googleMap.clear();
         allRoutes.clear();
-        routeRisk.clear();
-        weatherMarkers.clear();
-        placeMarkers.clear();
-        safestRoute = null;
-
-        String googleApiKey = "AIzaSyCq4MqVnl3ZdgFZedt-PYtLz0Hf5GoA-sA";
+        pendingWeatherCalls = 0;
+        routeOptionsLayout.setVisibility(View.GONE);
 
         String url = "https://maps.googleapis.com/maps/api/directions/json"
                 + "?origin=" + source
                 + "&destination=" + destination
                 + "&alternatives=true"
-                + "&key=" + googleApiKey;
+                + "&departure_time=now"
+                + "&traffic_model=best_guess"
+                + "&key=YOUR_GOOGLE_MAPS_API_KEY";
 
-        Request request = new Request.Builder().url(url).build();
+        client.newCall(new Request.Builder().url(url).build())
+                .enqueue(new Callback() {
 
-        client.newCall(request).enqueue(new Callback() {
+                    @Override public void onFailure(Call call, IOException e) {}
 
-            @Override
-            public void onFailure(Call call, IOException e) {
-                runOnUiThread(() ->
-                        Toast.makeText(MainActivity.this,
-                                "Route API failed", Toast.LENGTH_SHORT).show());
-            }
+                    @Override
+                    public void onResponse(Call call, Response response) throws IOException {
+                        if (!response.isSuccessful()) return;
 
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
+                        JsonArray routes = JsonParser.parseString(
+                                        response.body().string())
+                                .getAsJsonObject()
+                                .getAsJsonArray("routes");
 
-                if (!response.isSuccessful()) return;
+                        for (int i = 0; i < routes.size(); i++) {
 
-                JsonArray routes = JsonParser.parseString(
-                                response.body().string())
-                        .getAsJsonObject()
-                        .getAsJsonArray("routes");
+                            JsonObject route = routes.get(i).getAsJsonObject();
+                            RouteInfo info = new RouteInfo();
 
-                for (int i = 0; i < routes.size(); i++) {
+                            String points = route
+                                    .getAsJsonObject("overview_polyline")
+                                    .get("points").getAsString();
+                            info.path = decodePoly(points);
 
-                    JsonObject route = routes.get(i).getAsJsonObject();
-                    String points = route.getAsJsonObject("overview_polyline")
-                            .get("points").getAsString();
+                            JsonObject leg = route.getAsJsonArray("legs")
+                                    .get(0).getAsJsonObject();
 
-                    List<LatLng> path = decodePoly(points);
+                            info.duration = leg.getAsJsonObject("duration")
+                                    .get("value").getAsInt();
 
-                    runOnUiThread(() -> drawRoute(path));
-                }
-            }
-        });
+                            if (leg.has("duration_in_traffic")) {
+                                info.trafficDuration = leg
+                                        .getAsJsonObject("duration_in_traffic")
+                                        .get("value").getAsInt();
+                            }
+
+                            allRoutes.add(info);
+                            calculateWeatherRisk(info);
+                        }
+
+                        runOnUiThread(() ->
+                                routeOptionsLayout.setVisibility(View.VISIBLE));
+                    }
+                });
     }
 
-    private void drawRoute(List<LatLng> path) {
+    // ---------------- WEATHER RISK ----------------
+    private void calculateWeatherRisk(RouteInfo route) {
 
-        Polyline polyline = googleMap.addPolyline(
-                new PolylineOptions()
-                        .addAll(path)
-                        .color(0xFF1E88E5)
-                        .width(6)
-        );
+        int step = Math.max(1, route.path.size() / 5);
+        pendingWeatherCalls += (route.path.size() / step);
 
-        allRoutes.add(polyline);
-        routeRisk.put(polyline, 0);
-
-        googleMap.addMarker(new MarkerOptions().position(path.get(0)).title("Source"));
-        googleMap.addMarker(new MarkerOptions().position(path.get(path.size() - 1)).title("Destination"));
-
-        googleMap.animateCamera(CameraUpdateFactory.newLatLngZoom(path.get(0), 7f));
-
-        calculateRisk(path, polyline);
-    }
-
-    // ---------------- WEATHER RISK (WeatherAPI.com) ----------------
-    private void calculateRisk(List<LatLng> path, Polyline polyline) {
-
-        int samplePoints = 5;
-        int step = Math.max(1, path.size() / samplePoints);
-
-        for (int i = 0; i < path.size(); i += step) {
-            LatLng p = path.get(i);
-            resolvePlaceAndFetchWeather(p.latitude, p.longitude, polyline);
-
+        for (int i = 0; i < route.path.size(); i += step) {
+            LatLng p = route.path.get(i);
+            fetchWeatherRisk(p.latitude, p.longitude, route);
         }
     }
-    private void resolvePlaceAndFetchWeather(double lat, double lon, Polyline polyline) {
-        String apiKey = getString(R.string.google_maps_api_key);
 
-        String url = "https://maps.googleapis.com/maps/api/geocode/json"
-                + "?latlng=" + lat + "," + lon
-                + "&key=" + apiKey;
-
-        Request request = new Request.Builder().url(url).build();
-
-        client.newCall(request).enqueue(new Callback() {
-            @Override public void onFailure(Call call, IOException e) {}
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                if (!response.isSuccessful()) return;
-
-                JsonObject json = JsonParser.parseString(response.body().string()).getAsJsonObject();
-                JsonArray results = json.getAsJsonArray("results");
-
-                double placeLat = lat;
-                double placeLon = lon;
-                boolean localityFound = false;
-
-                // Look for locality or administrative_area_level_2
-                for (int i = 0; i < results.size(); i++) {
-                    JsonObject result = results.get(i).getAsJsonObject();
-                    JsonArray types = result.getAsJsonArray("types");
-
-                    for (int j = 0; j < types.size(); j++) {
-                        String t = types.get(j).getAsString();
-                        if (t.equals("locality") || t.equals("administrative_area_level_2")) {
-                            JsonObject loc = result.getAsJsonObject("geometry").getAsJsonObject("location");
-                            placeLat = loc.get("lat").getAsDouble();
-                            placeLon = loc.get("lng").getAsDouble();
-                            localityFound = true;
-                            break;
-                        }
-                    }
-                    if (localityFound) break;
-                }
-
-                if (localityFound) {
-                    fetchWeatherRisk(placeLat, placeLon, polyline);
-                } else {
-                    // If no city found, search for nearby town (Places API)
-                    fetchNearestTownForWeather(lat, lon, polyline);
-                }
-            }
-        });
-    }
-    private void fetchNearestTownForWeather(double lat, double lon, Polyline polyline) {
-        String apiKey = getString(R.string.google_maps_api_key);
-
-        String url = "https://maps.googleapis.com/maps/api/place/nearbysearch/json"
-                + "?location=" + lat + "," + lon
-                + "&radius=5000"               // 5 km radius
-                + "&type=locality"             // only towns/cities
-                + "&key=" + apiKey;
-
-        Request request = new Request.Builder().url(url).build();
-
-        client.newCall(request).enqueue(new Callback() {
-            @Override public void onFailure(Call call, IOException e) {}
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                if (!response.isSuccessful()) return;
-
-                JsonArray results = JsonParser.parseString(response.body().string())
-                        .getAsJsonObject().getAsJsonArray("results");
-
-                if (results.size() == 0) {
-                    // fallback: use the original road point
-                    fetchWeatherRisk(lat, lon, polyline);
-                    return;
-                }
-
-                JsonObject place = results.get(0).getAsJsonObject();
-                JsonObject loc = place.getAsJsonObject("geometry").getAsJsonObject("location");
-
-                double placeLat = loc.get("lat").getAsDouble();
-                double placeLon = loc.get("lng").getAsDouble();
-
-                fetchWeatherRisk(placeLat, placeLon, polyline);
-            }
-        });
-    }
-
-    private void fetchNearestPlaceForWeather(double lat, double lon, Polyline polyline) {
-
-        String apiKey = getString(R.string.google_maps_api_key);
-
-        String url = "https://maps.googleapis.com/maps/api/place/nearbysearch/json"
-                + "?location=" + lat + "," + lon
-                + "&radius=5000"
-                + "&type=locality"
-                + "&key=" + apiKey;
-
-        Request request = new Request.Builder().url(url).build();
-
-        client.newCall(request).enqueue(new Callback() {
-
-            @Override public void onFailure(Call call, IOException e) {}
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-
-                if (!response.isSuccessful()) return;
-
-                JsonArray results = JsonParser.parseString(
-                                response.body().string())
-                        .getAsJsonObject()
-                        .getAsJsonArray("results");
-
-                if (results.size() == 0) return;
-
-                JsonObject place = results.get(0).getAsJsonObject();
-                JsonObject loc = place.getAsJsonObject("geometry")
-                        .getAsJsonObject("location");
-
-                double placeLat = loc.get("lat").getAsDouble();
-                double placeLon = loc.get("lng").getAsDouble();
-
-                fetchWeatherRisk(placeLat, placeLon, polyline);
-            }
-        });
-    }
-
-
-    private void fetchWeatherRisk(double lat, double lon, Polyline polyline) {
-
-        String apiKey = getString(R.string.weatherapi_api_key);
+    private void fetchWeatherRisk(double lat, double lon, RouteInfo route) {
 
         String url = "https://api.weatherapi.com/v1/current.json"
-                + "?key=" + apiKey
-                + "&q=" + lat + "," + lon
-                + "&aqi=no";
+                + "?key=" + getString(R.string.weatherapi_api_key)
+                + "&q=" + lat + "," + lon;
 
-        Request request = new Request.Builder().url(url).build();
+        client.newCall(new Request.Builder().url(url).build())
+                .enqueue(new Callback() {
 
-        client.newCall(request).enqueue(new Callback() {
+                    @Override public void onFailure(Call call, IOException e) {}
 
-            @Override public void onFailure(Call call, IOException e) {}
+                    @Override
+                    public void onResponse(Call call, Response response) throws IOException {
+                        if (!response.isSuccessful()) return;
 
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
+                        JsonObject current = JsonParser.parseString(
+                                        response.body().string())
+                                .getAsJsonObject()
+                                .getAsJsonObject("current");
 
-                if (!response.isSuccessful()) return;
+                        String condition = current.getAsJsonObject("condition")
+                                .get("text").getAsString().toLowerCase();
 
-                JsonObject json = JsonParser.parseString(
-                        response.body().string()).getAsJsonObject();
+                        double temp = current.get("temp_c").getAsDouble();
+                        double wind = current.get("wind_kph").getAsDouble();
 
-                JsonObject current = json.getAsJsonObject("current");
+                        if (condition.contains("rain") || condition.contains("storm"))
+                            route.weatherRisk += 5;
+                        if (wind > 40) route.weatherRisk += 3;
+                        if (temp > 40) route.weatherRisk += 2;
 
-                double temp = current.get("temp_c").getAsDouble();
-                double wind = current.get("wind_kph").getAsDouble();
-                String condition = current
-                        .getAsJsonObject("condition")
-                        .get("text").getAsString();
+                        pendingWeatherCalls--;
 
-                int risk = routeRisk.get(polyline);
-
-                if (condition.toLowerCase().contains("rain")
-                        || condition.toLowerCase().contains("storm")) risk += 5;
-                if (wind > 40) risk += 3;
-                if (temp > 40) risk += 2;
-
-                routeRisk.put(polyline, risk);
-
-                runOnUiThread(() -> updateSafestRoute());
-            }
-        });
+                        if (pendingWeatherCalls == 0) {
+                            runOnUiThread(() ->
+                                    Toast.makeText(MainActivity.this,
+                                            "Route analysis completed. Select a route below.",
+                                            Toast.LENGTH_SHORT).show());
+                        }
+                    }
+                });
     }
 
-    // ---------------- SAFEST ROUTE ----------------
-    private void updateSafestRoute() {
+    // ---------------- ROUTE SELECTION ----------------
+    private RouteInfo getWeatherSafeRoute() {
+        RouteInfo best = null;
+        for (RouteInfo r : allRoutes)
+            if (best == null || r.weatherRisk < best.weatherRisk) best = r;
+        return best;
+    }
 
-        int minRisk = Integer.MAX_VALUE;
-        Polyline best = null;
+    private RouteInfo getFastestRoute() {
+        RouteInfo best = null;
+        for (RouteInfo r : allRoutes)
+            if (best == null || r.duration < best.duration) best = r;
+        return best;
+    }
 
-        for (Polyline p : allRoutes) {
-            int r = routeRisk.get(p);
-            if (r < minRisk) {
-                minRisk = r;
-                best = p;
-            }
-        }
+    private RouteInfo getLeastTrafficRoute() {
+        RouteInfo best = null;
+        for (RouteInfo r : allRoutes)
+            if (best == null || r.trafficDuration < best.trafficDuration) best = r;
+        return best;
+    }
 
-        if (best == null || best == safestRoute) return;
+    // ---------------- DISPLAY ----------------
+    private void showSelectedRoute(RouteInfo route) {
+        if (route == null) return;
 
-        safestRoute = best;
+        googleMap.clear();
+        clearMarkers();
 
-        for (Polyline p : allRoutes) {
-            p.setColor(0xFF1E88E5);
-            p.setWidth(6);
-        }
+        googleMap.addPolyline(new PolylineOptions()
+                .addAll(route.path)
+                .color(0xFF2E7D32)
+                .width(12));
 
-        safestRoute.setColor(0xFF2E7D32);
-        safestRoute.setWidth(12);
+        googleMap.addMarker(new MarkerOptions()
+                .position(route.path.get(0))
+                .title("Source"));
 
+        googleMap.addMarker(new MarkerOptions()
+                .position(route.path.get(route.path.size() - 1))
+                .title("Destination"));
+
+        googleMap.animateCamera(
+                CameraUpdateFactory.newLatLngZoom(route.path.get(0), 7f));
+
+        showWeatherMarkers(route.path);
+        showPlacesAlongRoute(route.path);
+    }
+
+    private void highlight(Button selected) {
+        btnWeatherRoute.setEnabled(true);
+        btnFastestRoute.setEnabled(true);
+        btnTrafficRoute.setEnabled(true);
+        selected.setEnabled(false);
+    }
+
+    private void clearMarkers() {
         for (Marker m : weatherMarkers) m.remove();
-        weatherMarkers.clear();
-
         for (Marker m : placeMarkers) m.remove();
+        weatherMarkers.clear();
         placeMarkers.clear();
-
-        showWeatherMarkers(safestRoute.getPoints());
-        showPlacesAlongRoute(safestRoute.getPoints());
     }
 
+    // ---------------- WEATHER MARKERS ----------------
     private void showWeatherMarkers(List<LatLng> path) {
-
-        int samplePoints = 5;
-        int step = Math.max(1, path.size() / samplePoints);
-
+        int step = Math.max(1, path.size() / 5);
         for (int i = 0; i < path.size(); i += step) {
             LatLng p = path.get(i);
             fetchWeatherMarker(p.latitude, p.longitude);
@@ -398,53 +305,41 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     private void fetchWeatherMarker(double lat, double lon) {
 
-        String apiKey = getString(R.string.weatherapi_api_key);
-
         String url = "https://api.weatherapi.com/v1/current.json"
-                + "?key=" + apiKey
-                + "&q=" + lat + "," + lon
-                + "&aqi=no";
+                + "?key=" + getString(R.string.weatherapi_api_key)
+                + "&q=" + lat + "," + lon;
 
-        Request request = new Request.Builder().url(url).build();
+        client.newCall(new Request.Builder().url(url).build())
+                .enqueue(new Callback() {
 
-        client.newCall(request).enqueue(new Callback() {
+                    @Override public void onFailure(Call call, IOException e) {}
 
-            @Override public void onFailure(Call call, IOException e) {}
+                    @Override
+                    public void onResponse(Call call, Response response) throws IOException {
+                        if (!response.isSuccessful()) return;
 
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
+                        JsonObject current = JsonParser.parseString(
+                                        response.body().string())
+                                .getAsJsonObject()
+                                .getAsJsonObject("current");
 
-                if (!response.isSuccessful()) return;
+                        double temp = current.get("temp_c").getAsDouble();
+                        String cond = current.getAsJsonObject("condition")
+                                .get("text").getAsString();
 
-                JsonObject json = JsonParser.parseString(
-                        response.body().string()).getAsJsonObject();
-
-                JsonObject current = json.getAsJsonObject("current");
-
-                double temp = current.get("temp_c").getAsDouble();
-                String condition = current
-                        .getAsJsonObject("condition")
-                        .get("text").getAsString();
-
-                runOnUiThread(() -> {
-                    Marker m = googleMap.addMarker(
-                            new MarkerOptions()
-                                    .position(new LatLng(lat, lon))
-                                    .title("Weather")
-                                    .snippet(temp + "°C | " + condition)
-                    );
-                    weatherMarkers.add(m);
+                        runOnUiThread(() -> weatherMarkers.add(
+                                googleMap.addMarker(new MarkerOptions()
+                                        .position(new LatLng(lat, lon))
+                                        .title("Weather")
+                                        .snippet(temp + "°C | " + cond))
+                        ));
+                    }
                 });
-            }
-        });
     }
 
     // ---------------- PLACES ----------------
     private void showPlacesAlongRoute(List<LatLng> path) {
-
-        int samplePoints = 5;
-        int step = Math.max(1, path.size() / samplePoints);
-
+        int step = Math.max(1, path.size() / 5);
         for (int i = 0; i < path.size(); i += step) {
             LatLng p = path.get(i);
             fetchCityFromLatLng(p.latitude, p.longitude);
@@ -456,52 +351,47 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
     {
 
-        String apiKey = "YOUR_GOOGLE_MAPS_API_KEY";
-        String types = "restaurant|gas_station|hospital";
-
         String url = "https://maps.googleapis.com/maps/api/place/nearbysearch/json"
                 + "?location=" + lat + "," + lon
-                + "&radius=1000"
-                + "&types=" + types
-                + "&key=" + apiKey;
+                + "&radius=1500"
+                + "&type=locality"
+                + "&key=YOUR_GOOGLE_MAPS_API_KEY";
 
-        Request request = new Request.Builder().url(url).build();
+        client.newCall(new Request.Builder().url(url).build())
+                .enqueue(new Callback() {
 
-        client.newCall(request).enqueue(new Callback() {
+                    @Override public void onFailure(Call call, IOException e) {}
 
-            @Override public void onFailure(Call call, IOException e) {}
+                    @Override
+                    public void onResponse(Call call, Response response) throws IOException {
 
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
+                        if (!response.isSuccessful()) return;
 
-                if (!response.isSuccessful()) return;
+                        JsonArray results = JsonParser.parseString(
+                                        response.body().string())
+                                .getAsJsonObject()
+                                .getAsJsonArray("results");
 
-                JsonArray results = JsonParser.parseString(
-                                response.body().string())
-                        .getAsJsonObject()
-                        .getAsJsonArray("results");
+                        runOnUiThread(() -> {
+                            for (int i = 0; i < results.size(); i++) {
 
-                runOnUiThread(() -> {
-                    for (int i = 0; i < results.size(); i++) {
-                        JsonObject place = results.get(i).getAsJsonObject();
-                        JsonObject loc = place.getAsJsonObject("geometry")
-                                .getAsJsonObject("location");
-                        LatLng latLng = new LatLng(
-                                loc.get("lat").getAsDouble(),
-                                loc.get("lng").getAsDouble());
-                        String name = place.get("name").getAsString();
-                        String type = place.getAsJsonArray("types").get(0).getAsString();
+                                JsonObject loc = results.get(i)
+                                        .getAsJsonObject()
+                                        .get("geometry").getAsJsonObject()
+                                        .get("location").getAsJsonObject();
 
-                        placeMarkers.add(
-                                googleMap.addMarker(new MarkerOptions()
-                                        .position(latLng)
-                                        .title(name)
-                                        .snippet(type))
-                        );
+                                placeMarkers.add(
+                                        googleMap.addMarker(new MarkerOptions()
+                                                .position(new LatLng(
+                                                        loc.get("lat").getAsDouble(),
+                                                        loc.get("lng").getAsDouble()))
+                                                .title("Town / Village")
+                                        )
+                                );
+                            }
+                        });
                     }
                 });
-            }
-        });
     }
     private void fetchCityFromLatLng(double lat, double lon) {
 
@@ -575,24 +465,20 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int index = 0, lat = 0, lng = 0;
 
         while (index < encoded.length()) {
-
             int b, shift = 0, result = 0;
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
-
             lat += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
 
-            shift = 0;
-            result = 0;
+            shift = 0; result = 0;
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
-
             lng += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
 
             poly.add(new LatLng(lat / 1E5, lng / 1E5));
