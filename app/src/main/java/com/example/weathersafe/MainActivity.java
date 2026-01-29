@@ -46,15 +46,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private GoogleMap googleMap;
     private final OkHttpClient client = new OkHttpClient();
 
-    // ---------- ORIGINAL STRUCTURES ----------
     private final List<Polyline> allRoutes = new ArrayList<>();
     private final Map<Polyline, Integer> routeRisk = new HashMap<>();
     private final List<Marker> weatherMarkers = new ArrayList<>();
     private final List<Marker> placeMarkers = new ArrayList<>();
 
-    private Polyline safestRoute;
-
-    // ---------- NEW STRUCTURE ----------
     private final List<RouteInfo> routeInfos = new ArrayList<>();
 
     @Override
@@ -114,7 +110,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         routeInfos.clear();
         weatherMarkers.clear();
         placeMarkers.clear();
-        safestRoute = null;
 
         routeOptionsLayout.setVisibility(View.GONE);
 
@@ -308,14 +303,52 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int step = Math.max(1, path.size() / 5);
 
         for (int i = 0; i < path.size(); i += step) {
+
             LatLng p = path.get(i);
+            String title = "Weather";
 
-            Marker m = googleMap.addMarker(new MarkerOptions()
-                    .position(p)
-                    .title("Weather Point"));
+            if (i == 0) title = "Source Weather";
+            if (i + step >= path.size()) title = "Destination Weather";
 
-            weatherMarkers.add(m);
+            fetchAndShowWeatherMarker(p, title);
         }
+    }
+
+    private void fetchAndShowWeatherMarker(LatLng point, String title) {
+
+        String url = "https://api.weatherapi.com/v1/current.json"
+                + "?key=" + getString(R.string.weatherapi_api_key)
+                + "&q=" + point.latitude + "," + point.longitude;
+
+        Request request = new Request.Builder().url(url).build();
+
+        client.newCall(request).enqueue(new Callback() {
+
+            @Override public void onFailure(Call call, IOException e) {}
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+
+                if (!response.isSuccessful()) return;
+
+                JsonObject current = JsonParser.parseString(
+                                response.body().string())
+                        .getAsJsonObject()
+                        .getAsJsonObject("current");
+
+                double temp = current.get("temp_c").getAsDouble();
+                String condition = current.getAsJsonObject("condition")
+                        .get("text").getAsString();
+
+                runOnUiThread(() -> {
+                    Marker m = googleMap.addMarker(new MarkerOptions()
+                            .position(point)
+                            .title(title)
+                            .snippet(temp + "°C | " + condition));
+                    weatherMarkers.add(m);
+                });
+            }
+        });
     }
 
     // ================= PLACES =================
@@ -324,6 +357,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int step = Math.max(1, path.size() / 5);
 
         for (int i = 0; i < path.size(); i += step) {
+
             LatLng p = path.get(i);
 
             Marker m = googleMap.addMarker(new MarkerOptions()
@@ -367,7 +401,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         return poly;
     }
 
-    // ================= ROUTE MODEL =================
     static class RouteInfo {
         List<LatLng> path;
         int duration;
