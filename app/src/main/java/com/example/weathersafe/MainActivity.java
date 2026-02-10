@@ -46,15 +46,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private GoogleMap googleMap;
     private final OkHttpClient client = new OkHttpClient();
 
-    // ---------- ORIGINAL STRUCTURES ----------
     private final List<Polyline> allRoutes = new ArrayList<>();
     private final Map<Polyline, Integer> routeRisk = new HashMap<>();
     private final List<Marker> weatherMarkers = new ArrayList<>();
     private final List<Marker> placeMarkers = new ArrayList<>();
 
-    private Polyline safestRoute;
-
-    // ---------- NEW STRUCTURE ----------
     private final List<RouteInfo> routeInfos = new ArrayList<>();
 
     @Override
@@ -114,7 +110,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         routeInfos.clear();
         weatherMarkers.clear();
         placeMarkers.clear();
-        safestRoute = null;
 
         routeOptionsLayout.setVisibility(View.GONE);
 
@@ -158,7 +153,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     int duration = leg.getAsJsonObject("duration").get("value").getAsInt();
                     int distance = leg.getAsJsonObject("distance").get("value").getAsInt();
 
-                    List<LatLng> path = decodePoly(points);
+                    List<LatLng> path = decodePolyline(points);
+
 
                     RouteInfo info = new RouteInfo();
                     info.path = path;
@@ -308,14 +304,52 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int step = Math.max(1, path.size() / 5);
 
         for (int i = 0; i < path.size(); i += step) {
+
             LatLng p = path.get(i);
+            String title = "Weather";
 
-            Marker m = googleMap.addMarker(new MarkerOptions()
-                    .position(p)
-                    .title("Weather Point"));
+            if (i == 0) title = "Source Weather";
+            if (i + step >= path.size()) title = "Destination Weather";
 
-            weatherMarkers.add(m);
+            fetchAndShowWeatherMarker(p, title);
         }
+    }
+
+    private void fetchAndShowWeatherMarker(LatLng point, String title) {
+
+        String url = "https://api.weatherapi.com/v1/current.json"
+                + "?key=" + getString(R.string.weatherapi_api_key)
+                + "&q=" + point.latitude + "," + point.longitude;
+
+        Request request = new Request.Builder().url(url).build();
+
+        client.newCall(request).enqueue(new Callback() {
+
+            @Override public void onFailure(Call call, IOException e) {}
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+
+                if (!response.isSuccessful()) return;
+
+                JsonObject current = JsonParser.parseString(
+                                response.body().string())
+                        .getAsJsonObject()
+                        .getAsJsonObject("current");
+
+                double temp = current.get("temp_c").getAsDouble();
+                String condition = current.getAsJsonObject("condition")
+                        .get("text").getAsString();
+
+                runOnUiThread(() -> {
+                    Marker m = googleMap.addMarker(new MarkerOptions()
+                            .position(point)
+                            .title(title)
+                            .snippet(temp + "°C | " + condition));
+                    weatherMarkers.add(m);
+                });
+            }
+        });
     }
 
     // ================= PLACES =================
@@ -324,6 +358,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int step = Math.max(1, path.size() / 5);
 
         for (int i = 0; i < path.size(); i += step) {
+
             LatLng p = path.get(i);
 
             Marker m = googleMap.addMarker(new MarkerOptions()
@@ -336,38 +371,49 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     // ================= POLYLINE DECODER =================
-    private List<LatLng> decodePoly(String encoded) {
+    private List<LatLng> decodePolyline(String encoded) {
 
         List<LatLng> poly = new ArrayList<>();
-        int index = 0, lat = 0, lng = 0;
+        int index = 0, len = encoded.length();
+        int lat = 0, lng = 0;
 
-        while (index < encoded.length()) {
+        while (index < len) {
 
             int b, shift = 0, result = 0;
+
+            // Decode latitude
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
 
-            lat += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            int dlat = ((result & 1) != 0) ? ~(result >> 1) : (result >> 1);
+            lat += dlat;
 
+            // Decode longitude
             shift = 0;
             result = 0;
+
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
 
-            lng += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            int dlng = ((result & 1) != 0) ? ~(result >> 1) : (result >> 1);
+            lng += dlng;
 
-            poly.add(new LatLng(lat / 1E5, lng / 1E5));
+            LatLng p = new LatLng(
+                    lat / 1E5,
+                    lng / 1E5
+            );
+            poly.add(p);
         }
+
         return poly;
     }
 
-    // ================= ROUTE MODEL =================
     static class RouteInfo {
         List<LatLng> path;
         int duration;
