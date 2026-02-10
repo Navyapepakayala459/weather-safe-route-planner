@@ -7,6 +7,7 @@ import android.view.View;
 import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.android.gms.maps.CameraUpdateFactory;
@@ -18,6 +19,7 @@ import com.google.android.gms.maps.model.Marker;
 import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.android.gms.maps.model.Polyline;
 import com.google.android.gms.maps.model.PolylineOptions;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -46,12 +48,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private GoogleMap googleMap;
     private final OkHttpClient client = new OkHttpClient();
 
-    private final List<Polyline> allRoutes = new ArrayList<>();
+    private final List<RouteInfo> routeInfos = new ArrayList<>();
     private final Map<Polyline, Integer> routeRisk = new HashMap<>();
+
     private final List<Marker> weatherMarkers = new ArrayList<>();
     private final List<Marker> placeMarkers = new ArrayList<>();
 
-    private final List<RouteInfo> routeInfos = new ArrayList<>();
+    private BottomSheetDialog bottomSheetDialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,10 +64,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         SupportMapFragment mapFragment =
                 (SupportMapFragment) getSupportFragmentManager()
                         .findFragmentById(R.id.map);
-
-        if (mapFragment != null) {
-            mapFragment.getMapAsync(this);
-        }
+        if (mapFragment != null) mapFragment.getMapAsync(this);
 
         sourceEditText = findViewById(R.id.sourceEditText);
         destinationEditText = findViewById(R.id.destinationEditText);
@@ -78,15 +78,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         routeOptionsLayout.setVisibility(View.GONE);
 
         routeButton.setOnClickListener(v -> {
-            String source = sourceEditText.getText().toString().trim();
-            String destination = destinationEditText.getText().toString().trim();
-
-            if (source.isEmpty() || destination.isEmpty()) {
+            if (sourceEditText.getText().toString().isEmpty()
+                    || destinationEditText.getText().toString().isEmpty()) {
                 Toast.makeText(this, "Enter source and destination", Toast.LENGTH_SHORT).show();
                 return;
             }
-
-            drawRoutes(source, destination);
+            drawRoutes(sourceEditText.getText().toString(),
+                    destinationEditText.getText().toString());
         });
 
         btnWeatherRoute.setOnClickListener(v -> showWeatherSafeRoute());
@@ -105,9 +103,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private void drawRoutes(String source, String destination) {
 
         googleMap.clear();
-        allRoutes.clear();
-        routeRisk.clear();
         routeInfos.clear();
+        routeRisk.clear();
         weatherMarkers.clear();
         placeMarkers.clear();
 
@@ -123,17 +120,10 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         client.newCall(request).enqueue(new Callback() {
 
-            @Override
-            public void onFailure(Call call, IOException e) {
-                runOnUiThread(() ->
-                        Toast.makeText(MainActivity.this,
-                                "Route API failed", Toast.LENGTH_SHORT).show());
-            }
+            @Override public void onFailure(Call call, IOException e) {}
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-
-                if (!response.isSuccessful()) return;
 
                 JsonArray routes = JsonParser.parseString(
                                 response.body().string())
@@ -143,7 +133,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 for (int i = 0; i < routes.size(); i++) {
 
                     JsonObject route = routes.get(i).getAsJsonObject();
-
                     String points = route.getAsJsonObject("overview_polyline")
                             .get("points").getAsString();
 
@@ -155,18 +144,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                     List<LatLng> path = decodePolyline(points);
 
-
                     RouteInfo info = new RouteInfo();
                     info.path = path;
                     info.duration = duration;
                     info.distance = distance;
                     info.weatherRisk = 0;
-
                     routeInfos.add(info);
 
                     runOnUiThread(() -> {
-                        Polyline polyline = drawRoute(path);
-                        info.polyline = polyline;
+                        info.polyline = googleMap.addPolyline(
+                                new PolylineOptions()
+                                        .addAll(path)
+                                        .color(0xFF1E88E5)
+                                        .width(6));
+                        routeRisk.put(info.polyline, 0);
+                        calculateRisk(path, info.polyline);
                     });
                 }
 
@@ -174,23 +166,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         routeOptionsLayout.setVisibility(View.VISIBLE));
             }
         });
-    }
-
-    private Polyline drawRoute(List<LatLng> path) {
-
-        Polyline polyline = googleMap.addPolyline(
-                new PolylineOptions()
-                        .addAll(path)
-                        .color(0xFF1E88E5)
-                        .width(6)
-        );
-
-        allRoutes.add(polyline);
-        routeRisk.put(polyline, 0);
-
-        calculateRisk(path, polyline);
-
-        return polyline;
     }
 
     // ================= WEATHER RISK =================
@@ -218,8 +193,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-
-                if (!response.isSuccessful()) return;
 
                 JsonObject current = JsonParser.parseString(
                                 response.body().string())
@@ -254,21 +227,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         RouteInfo best = routeInfos.stream()
                 .min(Comparator.comparingInt(r -> r.weatherRisk))
                 .orElse(null);
-        if (best != null) showSingleRoute(best);
+        if (best != null) {
+            showSingleRoute(best);
+            showBottomSheet(best, "WEATHER");
+        }
     }
 
     private void showFastestRoute() {
         RouteInfo best = routeInfos.stream()
                 .min(Comparator.comparingInt(r -> r.duration))
                 .orElse(null);
-        if (best != null) showSingleRoute(best);
+        if (best != null) {
+            showSingleRoute(best);
+            showBottomSheet(best, "FASTEST");
+        }
     }
 
     private void showFuelEfficientRoute() {
         RouteInfo best = routeInfos.stream()
                 .min(Comparator.comparingInt(r -> r.distance))
                 .orElse(null);
-        if (best != null) showSingleRoute(best);
+        if (best != null) {
+            showSingleRoute(best);
+            showBottomSheet(best, "FUEL");
+        }
     }
 
     // ================= DISPLAY SINGLE ROUTE =================
@@ -330,8 +312,6 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             @Override
             public void onResponse(Call call, Response response) throws IOException {
 
-                if (!response.isSuccessful()) return;
-
                 JsonObject current = JsonParser.parseString(
                                 response.body().string())
                         .getAsJsonObject()
@@ -370,47 +350,105 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
     }
 
+    // ================= BOTTOM SHEET =================
+    private void showBottomSheet(RouteInfo route, String type) {
+
+        if (bottomSheetDialog != null && bottomSheetDialog.isShowing()) {
+            bottomSheetDialog.dismiss();
+        }
+
+        bottomSheetDialog = new BottomSheetDialog(this);
+        View view = getLayoutInflater()
+                .inflate(R.layout.bottom_route_info, null);
+
+        TextView title = view.findViewById(R.id.txtRouteTitle);
+        TextView details = view.findViewById(R.id.txtRouteDetails);
+
+        double distanceKm = route.distance / 1000.0;
+        double timeMin = route.duration / 60.0;
+        double avgSpeed = distanceKm / (route.duration / 3600.0); // km/h
+
+        if (type.equals("FASTEST")) {
+
+            title.setText("Fastest Route");
+
+            String safety;
+            if (avgSpeed < 40) safety = "High Safety";
+            else if (avgSpeed < 70) safety = "Moderate Safety";
+            else safety = "Low Safety (High Speed)";
+
+            details.setText(
+                    "Distance : " + String.format("%.2f", distanceKm) + " km\n" +
+                            "Time Taken : " + (int) timeMin + " mins\n" +
+                            "Average Speed : " + String.format("%.1f", avgSpeed) + " km/h\n" +
+                            "Driving Safety : " + safety + "\n\n" +
+                            "This route is selected because it has the minimum travel time."
+            );
+
+        } else if (type.equals("WEATHER")) {
+
+            title.setText("Weather Safe Route");
+
+            // Derive percentages from risk score (0–10)
+            int rain = Math.min(route.weatherRisk * 10, 100);
+            int cloudy = Math.min(100 - rain, 40);
+            int sunny = 100 - rain - cloudy;
+
+            details.setText(
+                    "Sunny : " + sunny + "%\n" +
+                            "Cloudy : " + cloudy + "%\n" +
+                            "Rainy : " + rain + "%\n\n" +
+                            "Weather Risk Score : " + route.weatherRisk + "\n\n" +
+                            "This route avoids areas with severe weather conditions."
+            );
+
+        } else { // FUEL
+
+            title.setText("Fuel Efficient Route");
+
+            double mileage = 15.0; // km per litre
+            double fuelNeeded = distanceKm / mileage;
+
+            details.setText(
+                    "Distance : " + String.format("%.2f", distanceKm) + " km\n" +
+                            "Vehicle Mileage : 15 km/L\n" +
+                            "Estimated Fuel Required : " + String.format("%.2f", fuelNeeded) + " L\n\n" +
+                            "This route minimizes fuel consumption based on distance."
+            );
+        }
+
+        bottomSheetDialog.setContentView(view);
+        bottomSheetDialog.show();
+    }
+
+
     // ================= POLYLINE DECODER =================
     private List<LatLng> decodePolyline(String encoded) {
 
         List<LatLng> poly = new ArrayList<>();
-        int index = 0, len = encoded.length();
-        int lat = 0, lng = 0;
+        int index = 0, lat = 0, lng = 0;
 
-        while (index < len) {
+        while (index < encoded.length()) {
 
             int b, shift = 0, result = 0;
-
-            // Decode latitude
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
+            lat += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
 
-            int dlat = ((result & 1) != 0) ? ~(result >> 1) : (result >> 1);
-            lat += dlat;
-
-            // Decode longitude
             shift = 0;
             result = 0;
-
             do {
                 b = encoded.charAt(index++) - 63;
                 result |= (b & 0x1f) << shift;
                 shift += 5;
             } while (b >= 0x20);
+            lng += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
 
-            int dlng = ((result & 1) != 0) ? ~(result >> 1) : (result >> 1);
-            lng += dlng;
-
-            LatLng p = new LatLng(
-                    lat / 1E5,
-                    lng / 1E5
-            );
-            poly.add(p);
+            poly.add(new LatLng(lat / 1E5, lng / 1E5));
         }
-
         return poly;
     }
 

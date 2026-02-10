@@ -34,11 +34,6 @@
             android:inputType="text"
             android:completionThreshold="1"/>
 
-
-
-
-
-
         <AutoCompleteTextView
             android:id="@+id/destinationEditText"
             android:layout_width="match_parent"
@@ -52,10 +47,6 @@
             android:inputType="text"
             android:completionThreshold="1"/>
 
-
-
-
-
         <Button
             android:id="@+id/routeButton"
             android:layout_width="match_parent"
@@ -64,7 +55,7 @@
             android:layout_marginTop="10dp"/>
     </LinearLayout>
 
-    <!-- Bottom route selection options -->
+    <!-- Bottom route selection options (UNCHANGED) -->
     <LinearLayout
         android:id="@+id/routeOptionsLayout"
         android:layout_width="match_parent"
@@ -99,5 +90,40 @@
             android:layout_weight="1"
             android:text="Fuel Efficient"/>
     </LinearLayout>
+
+    <!-- Bottom justification popup (NEW, subtle addition) -->
+    <LinearLayout
+        android:id="@+id/justificationLayout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:background="#FFFFFF"
+        android:elevation="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvRouteType"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Route Type"
+            android:textStyle="bold"
+            android:textSize="18sp"
+            android:textColor="#000000"/>
+
+        <TextView
+            android:id="@+id/tvRouteDetails"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Route details will appear here"
+            android:textColor="#444444"/>
+    </LinearLayout>
+    <!-- Bottom Sheet container -->
+    <FrameLayout
+        android:id="@+id/bottomSheetContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
 </FrameLayout>
