@@ -39,6 +39,11 @@ import java.util.List;
 import java.util.Map;
 
 public class MainActivity extends AppCompatActivity implements OnMapReadyCallback {
+    private static final int COLOR_SELECTED = 0xFF2E7D32; // Green
+    private static final int COLOR_ALTERNATIVE = 0xFF1E88E5; // Blue
+
+    private static final float WIDTH_SELECTED = 12f;
+    private static final float WIDTH_ALTERNATIVE = 6f;
 
     private AutoCompleteTextView sourceEditText, destinationEditText;
     private Button routeButton;
@@ -171,13 +176,24 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     // ================= WEATHER RISK =================
     private void calculateRisk(List<LatLng> path, Polyline polyline) {
 
+        if (path == null || path.size() < 2) return;
+
         int step = Math.max(1, path.size() / 5);
 
-        for (int i = 0; i < path.size(); i += step) {
+        // Source
+        fetchWeatherRisk(path.get(0).latitude, path.get(0).longitude, polyline);
+
+        // Intermediate points
+        for (int i = step; i < path.size() - 1; i += step) {
             LatLng p = path.get(i);
             fetchWeatherRisk(p.latitude, p.longitude, polyline);
         }
+
+        // Destination
+        LatLng dest = path.get(path.size() - 1);
+        fetchWeatherRisk(dest.latitude, dest.longitude, polyline);
     }
+
 
     private void fetchWeatherRisk(double lat, double lon, Polyline polyline) {
 
@@ -254,48 +270,67 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     // ================= DISPLAY SINGLE ROUTE =================
-    private void showSingleRoute(RouteInfo route) {
+    private void showSingleRoute(RouteInfo selectedRoute) {
 
         googleMap.clear();
         weatherMarkers.clear();
         placeMarkers.clear();
 
-        googleMap.addPolyline(new PolylineOptions()
-                .addAll(route.path)
-                .width(12)
-                .color(0xFF2E7D32));
+        // 1️⃣ Draw ALL routes
+        for (RouteInfo route : routeInfos) {
 
+            boolean isSelected = route == selectedRoute;
+
+            PolylineOptions options = new PolylineOptions()
+                    .addAll(route.path)
+                    .width(isSelected ? WIDTH_SELECTED : WIDTH_ALTERNATIVE)
+                    .color(isSelected ? COLOR_SELECTED : COLOR_ALTERNATIVE)
+                    .zIndex(isSelected ? 2f : 1f);
+
+            googleMap.addPolyline(options);
+        }
+
+        // 2️⃣ Add markers ONLY for selected route
         googleMap.addMarker(new MarkerOptions()
-                .position(route.path.get(0))
+                .position(selectedRoute.path.get(0))
                 .title("Source"));
 
         googleMap.addMarker(new MarkerOptions()
-                .position(route.path.get(route.path.size() - 1))
+                .position(selectedRoute.path.get(
+                        selectedRoute.path.size() - 1))
                 .title("Destination"));
 
         googleMap.animateCamera(
-                CameraUpdateFactory.newLatLngZoom(route.path.get(0), 7f));
+                CameraUpdateFactory.newLatLngZoom(
+                        selectedRoute.path.get(0), 7f));
 
-        showWeatherMarkers(route.path);
-        showPlacesAlongRoute(route.path);
+        // 3️⃣ Weather + places only for selected route
+        showWeatherMarkers(selectedRoute.path);
+        showPlacesAlongRoute(selectedRoute.path);
     }
 
     // ================= WEATHER MARKERS =================
     private void showWeatherMarkers(List<LatLng> path) {
 
+        if (path == null || path.size() < 2) return;
+
         int step = Math.max(1, path.size() / 5);
 
-        for (int i = 0; i < path.size(); i += step) {
+        // Source weather
+        fetchAndShowWeatherMarker(path.get(0), "Source Weather");
 
-            LatLng p = path.get(i);
-            String title = "Weather";
-
-            if (i == 0) title = "Source Weather";
-            if (i + step >= path.size()) title = "Destination Weather";
-
-            fetchAndShowWeatherMarker(p, title);
+        // Intermediate points
+        for (int i = step; i < path.size() - 1; i += step) {
+            fetchAndShowWeatherMarker(path.get(i), "Weather");
         }
+
+        // Destination weather (EXPLICIT)
+        fetchAndShowWeatherMarker(
+                path.get(path.size() - 1),
+                "Destination Weather"
+        );
     }
+
 
     private void fetchAndShowWeatherMarker(LatLng point, String title) {
 
