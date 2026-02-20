@@ -60,6 +60,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private final List<Marker> placeMarkers = new ArrayList<>();
 
     private BottomSheetDialog bottomSheetDialog;
+    private String currentMode = "FASTEST";
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,17 +94,46 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                     destinationEditText.getText().toString());
         });
 
-        btnWeatherRoute.setOnClickListener(v -> showWeatherSafeRoute());
-        btnFastestRoute.setOnClickListener(v -> showFastestRoute());
-        btnFuelRoute.setOnClickListener(v -> showFuelEfficientRoute());
+        btnWeatherRoute.setOnClickListener(v -> {
+            currentMode = "WEATHER";
+            showWeatherSafeRoute();
+        });
+
+        btnFastestRoute.setOnClickListener(v -> {
+            currentMode = "FASTEST";
+            showFastestRoute();
+        });
+
+        btnFuelRoute.setOnClickListener(v -> {
+            currentMode = "FUEL";
+            showFuelEfficientRoute();
+        });
+
     }
 
     @Override
     public void onMapReady(GoogleMap map) {
         googleMap = map;
+
         googleMap.moveCamera(CameraUpdateFactory.newLatLngZoom(
                 new LatLng(20.5937, 78.9629), 5f));
+
+        // 👇 ADD THIS
+        googleMap.setOnPolylineClickListener(polyline -> {
+
+            for (RouteInfo route : routeInfos) {
+                if (route.polyline != null && route.polyline.equals(polyline)) {
+
+                    highlightSelectedRoute(route);
+
+                    showBottomSheet(route, currentMode);
+
+                    break;
+                }
+            }
+        });
     }
+
 
     // ================= ROUTES =================
     private void drawRoutes(String source, String destination) {
@@ -161,7 +192,8 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                                 new PolylineOptions()
                                         .addAll(path)
                                         .color(0xFF1E88E5)
-                                        .width(6));
+                                        .width(6)
+                                        .clickable(true));
                         routeRisk.put(info.polyline, 0);
                         calculateRisk(path, info.polyline);
                     });
@@ -272,25 +304,16 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     // ================= DISPLAY SINGLE ROUTE =================
     private void showSingleRoute(RouteInfo selectedRoute) {
 
-        googleMap.clear();
+        // 1️⃣ Highlight properly
+        highlightSelectedRoute(selectedRoute);
+
+        // 2️⃣ Remove old markers
+        for (Marker m : weatherMarkers) m.remove();
+        for (Marker m : placeMarkers) m.remove();
         weatherMarkers.clear();
         placeMarkers.clear();
 
-        // 1️⃣ Draw ALL routes
-        for (RouteInfo route : routeInfos) {
-
-            boolean isSelected = route == selectedRoute;
-
-            PolylineOptions options = new PolylineOptions()
-                    .addAll(route.path)
-                    .width(isSelected ? WIDTH_SELECTED : WIDTH_ALTERNATIVE)
-                    .color(isSelected ? COLOR_SELECTED : COLOR_ALTERNATIVE)
-                    .zIndex(isSelected ? 2f : 1f);
-
-            googleMap.addPolyline(options);
-        }
-
-        // 2️⃣ Add markers ONLY for selected route
+        // 3️⃣ Add source & destination markers
         googleMap.addMarker(new MarkerOptions()
                 .position(selectedRoute.path.get(0))
                 .title("Source"));
@@ -304,10 +327,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 CameraUpdateFactory.newLatLngZoom(
                         selectedRoute.path.get(0), 7f));
 
-        // 3️⃣ Weather + places only for selected route
+        // 4️⃣ Show weather + places
         showWeatherMarkers(selectedRoute.path);
         showPlacesAlongRoute(selectedRoute.path);
     }
+
 
     // ================= WEATHER MARKERS =================
     private void showWeatherMarkers(List<LatLng> path) {
@@ -494,4 +518,21 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         int weatherRisk;
         Polyline polyline;
     }
+    private void highlightSelectedRoute(RouteInfo selectedRoute) {
+
+        for (RouteInfo route : routeInfos) {
+
+            if (route.polyline == null) continue;
+
+            if (route == selectedRoute) {
+                route.polyline.setColor(0xFF2E7D32); // Green
+                route.polyline.setWidth(12);
+            } else {
+                route.polyline.setColor(0xFF1E88E5); // Blue
+                route.polyline.setWidth(6);
+            }
+        }
+    }
+
+
 }
