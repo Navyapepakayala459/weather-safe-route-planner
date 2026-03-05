@@ -37,10 +37,20 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.location.Location;
+
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.LocationServices;
 
 public class MainActivity extends AppCompatActivity implements OnMapReadyCallback {
     private static final int COLOR_SELECTED = 0xFF2E7D32; // Green
-    private static final int COLOR_ALTERNATIVE = 0xFF1E88E5; // Blue
+    private static final int COLOR_ALTERNATIVE = 0xFF1E88E5;
+    private FusedLocationProviderClient fusedLocationClient;// Blue
 
     private static final float WIDTH_SELECTED = 12f;
     private static final float WIDTH_ALTERNATIVE = 6f;
@@ -67,6 +77,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
 
         SupportMapFragment mapFragment =
                 (SupportMapFragment) getSupportFragmentManager()
@@ -108,12 +119,27 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             currentMode = "FUEL";
             showFuelEfficientRoute();
         });
+        if (ContextCompat.checkSelfPermission(this,
+                Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.ACCESS_FINE_LOCATION},
+                    101);
+        }
 
     }
 
     @Override
     public void onMapReady(GoogleMap map) {
         googleMap = map;
+        if (ContextCompat.checkSelfPermission(this,
+                Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED) {
+
+            googleMap.setMyLocationEnabled(true);
+            getCurrentLocation();
+        }
 
         googleMap.moveCamera(CameraUpdateFactory.newLatLngZoom(
                 new LatLng(20.5937, 78.9629), 5f));
@@ -134,7 +160,32 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         });
     }
 
+    private void getCurrentLocation() {
 
+        if (ActivityCompat.checkSelfPermission(this,
+                Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+
+        fusedLocationClient.getLastLocation()
+                .addOnSuccessListener(location -> {
+                    if (location != null) {
+
+                        double lat = location.getLatitude();
+                        double lon = location.getLongitude();
+
+                        LatLng userLatLng = new LatLng(lat, lon);
+
+                        googleMap.addMarker(new MarkerOptions()
+                                .position(userLatLng)
+                                .title("You are here"));
+
+                        googleMap.animateCamera(
+                                CameraUpdateFactory.newLatLngZoom(userLatLng, 15f));
+                    }
+                });
+    }
     // ================= ROUTES =================
     private void drawRoutes(String source, String destination) {
 
@@ -535,4 +586,20 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
 
-}
+    @Override
+    public void onRequestPermissionsResult(int requestCode,
+                                           String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        if (requestCode == 101) {
+            if (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
+                getCurrentLocation();
+            }
+        }
+    }
+    }
+
+
