@@ -9,6 +9,13 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.location.Address;
+import android.location.Geocoder;
+import java.util.Locale;
+import android.os.Looper;
+import com.google.android.gms.location.LocationRequest;
+import com.google.android.gms.location.LocationCallback;
+import com.google.android.gms.location.LocationResult;
 
 import com.google.android.gms.maps.CameraUpdateFactory;
 import com.google.android.gms.maps.GoogleMap;
@@ -59,6 +66,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     private Button routeButton;
     private Button btnWeatherRoute, btnFastestRoute, btnFuelRoute;
     private LinearLayout routeOptionsLayout;
+    private LocationRequest locationRequest;
+    private LocationCallback locationCallback;
+    private TextView txtSpeed;
 
     private GoogleMap googleMap;
     private final OkHttpClient client = new OkHttpClient();
@@ -78,6 +88,30 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
+        txtSpeed = findViewById(R.id.txtSpeed);
+        locationRequest = LocationRequest.create();
+        locationRequest.setInterval(2000); // update every 2 seconds
+        locationRequest.setFastestInterval(1000);
+        locationRequest.setPriority(LocationRequest.PRIORITY_HIGH_ACCURACY);
+        locationCallback = new LocationCallback() {
+            @Override
+            public void onLocationResult(LocationResult locationResult) {
+
+                if (locationResult == null) return;
+
+                for (Location location : locationResult.getLocations()) {
+
+                    float speed = location.getSpeed(); // meters per second
+                    float speedKm = speed * 3.6f;
+
+                    if(speedKm > 80){
+                        txtSpeed.setText("⚠ Overspeed: " + (int)speedKm + " km/h");
+                    } else {
+                        txtSpeed.setText("Speed: " + (int)speedKm + " km/h");
+                    }
+                }
+            }
+        };
 
         SupportMapFragment mapFragment =
                 (SupportMapFragment) getSupportFragmentManager()
@@ -129,6 +163,24 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         }
 
     }
+    private void startSpeedUpdates() {
+
+        if (ActivityCompat.checkSelfPermission(this,
+                Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+
+        fusedLocationClient.requestLocationUpdates(
+                locationRequest,
+                locationCallback,
+                Looper.getMainLooper());
+    }
+    @Override
+    protected void onPause() {
+        super.onPause();
+        fusedLocationClient.removeLocationUpdates(locationCallback);
+    }
 
     @Override
     public void onMapReady(GoogleMap map) {
@@ -139,6 +191,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
             googleMap.setMyLocationEnabled(true);
             getCurrentLocation();
+            startSpeedUpdates();
         }
 
         googleMap.moveCamera(CameraUpdateFactory.newLatLngZoom(
@@ -183,6 +236,17 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
                         googleMap.animateCamera(
                                 CameraUpdateFactory.newLatLngZoom(userLatLng, 15f));
+                        try {
+                            Geocoder geocoder = new Geocoder(this, Locale.getDefault());
+                            List<Address> addresses = geocoder.getFromLocation(lat, lon, 1);
+
+                            if (addresses != null && !addresses.isEmpty()) {
+                                String city = addresses.get(0).getLocality();
+                                sourceEditText.setText(city);
+                            }
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
                     }
                 });
     }
