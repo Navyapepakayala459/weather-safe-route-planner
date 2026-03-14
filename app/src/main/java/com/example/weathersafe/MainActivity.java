@@ -4,7 +4,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import android.os.Bundle;
 import android.view.View;
-import android.widget.AutoCompleteTextView;
+import android.widget.EditText;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -13,24 +13,15 @@ import android.location.Address;
 import android.location.Geocoder;
 import java.util.Locale;
 import android.os.Looper;
-import com.google.android.gms.location.LocationRequest;
-import com.google.android.gms.location.LocationCallback;
-import com.google.android.gms.location.LocationResult;
 
-import com.google.android.gms.maps.CameraUpdateFactory;
-import com.google.android.gms.maps.GoogleMap;
-import com.google.android.gms.maps.OnMapReadyCallback;
-import com.google.android.gms.maps.SupportMapFragment;
-import com.google.android.gms.maps.model.LatLng;
-import com.google.android.gms.maps.model.Marker;
-import com.google.android.gms.maps.model.MarkerOptions;
-import com.google.android.gms.maps.model.Polyline;
-import com.google.android.gms.maps.model.PolylineOptions;
+import org.osmdroid.views.MapView;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.overlay.Marker;
+import org.osmdroid.views.overlay.Polyline;
+import org.osmdroid.config.Configuration;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -51,26 +42,26 @@ import android.location.Location;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
-import com.google.android.gms.location.FusedLocationProviderClient;
-import com.google.android.gms.location.LocationServices;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
-public class MainActivity extends AppCompatActivity implements OnMapReadyCallback {
+public class MainActivity extends AppCompatActivity  {
     private static final int COLOR_SELECTED = 0xFF2E7D32; // Green
     private static final int COLOR_ALTERNATIVE = 0xFF1E88E5;
-    private FusedLocationProviderClient fusedLocationClient;// Blue
+
 
     private static final float WIDTH_SELECTED = 12f;
     private static final float WIDTH_ALTERNATIVE = 6f;
 
-    private AutoCompleteTextView sourceEditText, destinationEditText;
+    private EditText sourceEditText, destinationEditText;
     private Button routeButton;
     private Button btnWeatherRoute, btnFastestRoute, btnFuelRoute;
     private LinearLayout routeOptionsLayout;
-    private LocationRequest locationRequest;
-    private LocationCallback locationCallback;
+
     private TextView txtSpeed;
 
-    private GoogleMap googleMap;
+    private MapView mapView;
     private final OkHttpClient client = new OkHttpClient();
 
     private final List<RouteInfo> routeInfos = new ArrayList<>();
@@ -86,46 +77,28 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Configuration.getInstance().setUserAgentValue(getPackageName());
+        routeOptionsLayout = findViewById(R.id.routeOptionsLayout);
+        btnWeatherRoute = findViewById(R.id.btnWeatherRoute);
+        btnFastestRoute = findViewById(R.id.btnFastestRoute);
+        btnFuelRoute = findViewById(R.id.btnFuelRoute);
         setContentView(R.layout.activity_main);
-        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
-        txtSpeed = findViewById(R.id.txtSpeed);
-        locationRequest = LocationRequest.create();
-        locationRequest.setInterval(2000); // update every 2 seconds
-        locationRequest.setFastestInterval(1000);
-        locationRequest.setPriority(LocationRequest.PRIORITY_HIGH_ACCURACY);
-        locationCallback = new LocationCallback() {
-            @Override
-            public void onLocationResult(LocationResult locationResult) {
+        mapView = findViewById(R.id.map);
+        mapView.setMultiTouchControls(true);
 
-                if (locationResult == null) return;
 
-                for (Location location : locationResult.getLocations()) {
 
-                    float speed = location.getSpeed(); // meters per second
-                    float speedKm = speed * 3.6f;
 
-                    if(speedKm > 80){
-                        txtSpeed.setText("⚠ Overspeed: " + (int)speedKm + " km/h");
-                    } else {
-                        txtSpeed.setText("Speed: " + (int)speedKm + " km/h");
-                    }
-                }
-            }
-        };
 
-        SupportMapFragment mapFragment =
-                (SupportMapFragment) getSupportFragmentManager()
-                        .findFragmentById(R.id.map);
-        if (mapFragment != null) mapFragment.getMapAsync(this);
+
+
 
         sourceEditText = findViewById(R.id.sourceEditText);
         destinationEditText = findViewById(R.id.destinationEditText);
         routeButton = findViewById(R.id.routeButton);
 
-        routeOptionsLayout = findViewById(R.id.routeOptionsLayout);
-        btnWeatherRoute = findViewById(R.id.btnWeatherRoute);
-        btnFastestRoute = findViewById(R.id.btnFastestRoute);
-        btnFuelRoute = findViewById(R.id.btnTrafficRoute);
+
+
 
         routeOptionsLayout.setVisibility(View.GONE);
 
@@ -171,47 +144,16 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             return;
         }
 
-        fusedLocationClient.requestLocationUpdates(
-                locationRequest,
-                locationCallback,
-                Looper.getMainLooper());
+
     }
     @Override
     protected void onPause() {
         super.onPause();
-        fusedLocationClient.removeLocationUpdates(locationCallback);
+
     }
 
-    @Override
-    public void onMapReady(GoogleMap map) {
-        googleMap = map;
-        if (ContextCompat.checkSelfPermission(this,
-                Manifest.permission.ACCESS_FINE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED) {
 
-            googleMap.setMyLocationEnabled(true);
-            getCurrentLocation();
-            startSpeedUpdates();
-        }
 
-        googleMap.moveCamera(CameraUpdateFactory.newLatLngZoom(
-                new LatLng(20.5937, 78.9629), 5f));
-
-        // 👇 ADD THIS
-        googleMap.setOnPolylineClickListener(polyline -> {
-
-            for (RouteInfo route : routeInfos) {
-                if (route.polyline != null && route.polyline.equals(polyline)) {
-
-                    highlightSelectedRoute(route);
-
-                    showBottomSheet(route, currentMode);
-
-                    break;
-                }
-            }
-        });
-    }
 
     private void getCurrentLocation() {
 
@@ -221,39 +163,12 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             return;
         }
 
-        fusedLocationClient.getLastLocation()
-                .addOnSuccessListener(location -> {
-                    if (location != null) {
 
-                        double lat = location.getLatitude();
-                        double lon = location.getLongitude();
-
-                        LatLng userLatLng = new LatLng(lat, lon);
-
-                        googleMap.addMarker(new MarkerOptions()
-                                .position(userLatLng)
-                                .title("You are here"));
-
-                        googleMap.animateCamera(
-                                CameraUpdateFactory.newLatLngZoom(userLatLng, 15f));
-                        try {
-                            Geocoder geocoder = new Geocoder(this, Locale.getDefault());
-                            List<Address> addresses = geocoder.getFromLocation(lat, lon, 1);
-
-                            if (addresses != null && !addresses.isEmpty()) {
-                                String city = addresses.get(0).getLocality();
-                                sourceEditText.setText(city);
-                            }
-                        } catch (Exception e) {
-                            e.printStackTrace();
-                        }
-                    }
-                });
     }
     // ================= ROUTES =================
     private void drawRoutes(String source, String destination) {
 
-        googleMap.clear();
+        mapView.getOverlays().clear();
         routeInfos.clear();
         routeRisk.clear();
         weatherMarkers.clear();
@@ -261,17 +176,41 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
         routeOptionsLayout.setVisibility(View.GONE);
 
-        String url = "https://maps.googleapis.com/maps/api/directions/json"
-                + "?origin=" + source
-                + "&destination=" + destination
-                + "&alternatives=true"
-                + "&key=" + getString(R.string.google_maps_api_key);
+        Geocoder geocoder = new Geocoder(this, Locale.getDefault());
+
+        List<Address> src = null;
+        List<Address> dst = null;
+
+        try {
+            src = geocoder.getFromLocationName(source, 1);
+            dst = geocoder.getFromLocationName(destination, 1);
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+
+        if (src == null || src.isEmpty() || dst == null || dst.isEmpty()) {
+            runOnUiThread(() ->
+                    Toast.makeText(this, "Location not found", Toast.LENGTH_SHORT).show());
+            return;
+        }
+
+        double lat1 = src.get(0).getLatitude();
+        double lon1 = src.get(0).getLongitude();
+
+        double lat2 = dst.get(0).getLatitude();
+        double lon2 = dst.get(0).getLongitude();
+
+        String url = "https://router.project-osrm.org/route/v1/driving/"
+                + lon1 + "," + lat1 + ";"
+                + lon2 + "," + lat2
+                + "?overview=full&geometries=polyline&alternatives=true";
 
         Request request = new Request.Builder().url(url).build();
 
         client.newCall(request).enqueue(new Callback() {
 
-            @Override public void onFailure(Call call, IOException e) {}
+            @Override
+            public void onFailure(Call call, IOException e) { }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
@@ -284,33 +223,37 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                 for (int i = 0; i < routes.size(); i++) {
 
                     JsonObject route = routes.get(i).getAsJsonObject();
-                    String points = route.getAsJsonObject("overview_polyline")
-                            .get("points").getAsString();
+                    String points = route.get("geometry").getAsString();
 
-                    JsonObject leg = route.getAsJsonArray("legs")
-                            .get(0).getAsJsonObject();
+                    int duration = (int) route.get("duration").getAsDouble();
+                    int distance = (int) route.get("distance").getAsDouble();
 
-                    int duration = leg.getAsJsonObject("duration").get("value").getAsInt();
-                    int distance = leg.getAsJsonObject("distance").get("value").getAsInt();
-
-                    List<LatLng> path = decodePolyline(points);
+                    List<GeoPoint> path = decodePolyline(points);
 
                     RouteInfo info = new RouteInfo();
                     info.path = path;
                     info.duration = duration;
                     info.distance = distance;
                     info.weatherRisk = 0;
+
                     routeInfos.add(info);
 
                     runOnUiThread(() -> {
-                        info.polyline = googleMap.addPolyline(
-                                new PolylineOptions()
-                                        .addAll(path)
-                                        .color(0xFF1E88E5)
-                                        .width(6)
-                                        .clickable(true));
-                        routeRisk.put(info.polyline, 0);
-                        calculateRisk(path, info.polyline);
+
+                        Polyline line = new Polyline();
+                        line.setPoints(path);
+                        line.setColor(0xFF1E88E5);
+                        line.setWidth(6f);
+
+                        mapView.getOverlays().add(line);
+
+                        info.polyline = line;
+
+                        routeRisk.put(line, 0);
+
+                        calculateRisk(path, line);
+
+                        mapView.invalidate();
                     });
                 }
 
@@ -321,24 +264,25 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     // ================= WEATHER RISK =================
-    private void calculateRisk(List<LatLng> path, Polyline polyline) {
+    private void calculateRisk(List<GeoPoint> path, Polyline polyline) {
 
         if (path == null || path.size() < 2) return;
 
         int step = Math.max(1, path.size() / 5);
 
         // Source
-        fetchWeatherRisk(path.get(0).latitude, path.get(0).longitude, polyline);
+        fetchWeatherRisk(path.get(0).getLatitude(), path.get(0).getLongitude(), polyline);
 
         // Intermediate points
         for (int i = step; i < path.size() - 1; i += step) {
-            LatLng p = path.get(i);
-            fetchWeatherRisk(p.latitude, p.longitude, polyline);
+            GeoPoint p = path.get(i);
+            fetchWeatherRisk(p.getLatitude(), p.getLongitude(), polyline);
+
         }
 
         // Destination
-        LatLng dest = path.get(path.size() - 1);
-        fetchWeatherRisk(dest.latitude, dest.longitude, polyline);
+        GeoPoint dest = path.get(path.size() - 1);
+        fetchWeatherRisk(dest.getLatitude(), dest.getLongitude(), polyline);
     }
 
 
@@ -423,24 +367,24 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
         highlightSelectedRoute(selectedRoute);
 
         // 2️⃣ Remove old markers
-        for (Marker m : weatherMarkers) m.remove();
-        for (Marker m : placeMarkers) m.remove();
+        for (Marker m : weatherMarkers) m.remove(mapView);
+        for (Marker m : placeMarkers)m.remove(mapView);
         weatherMarkers.clear();
         placeMarkers.clear();
 
         // 3️⃣ Add source & destination markers
-        googleMap.addMarker(new MarkerOptions()
-                .position(selectedRoute.path.get(0))
-                .title("Source"));
+        Marker marker = new Marker(mapView);
+        marker.setPosition(selectedRoute.path.get(0));
+        marker.setTitle("Source");
+        mapView.getOverlays().add(marker);
 
-        googleMap.addMarker(new MarkerOptions()
-                .position(selectedRoute.path.get(
-                        selectedRoute.path.size() - 1))
-                .title("Destination"));
+        Marker dest = new Marker(mapView);
+        dest.setPosition(selectedRoute.path.get(selectedRoute.path.size() - 1));
+        dest.setTitle("Destination");
+        mapView.getOverlays().add(dest);
 
-        googleMap.animateCamera(
-                CameraUpdateFactory.newLatLngZoom(
-                        selectedRoute.path.get(0), 7f));
+        mapView.getController().setZoom(7.0);
+        mapView.getController().setCenter(selectedRoute.path.get(0));
 
         // 4️⃣ Show weather + places
         showWeatherMarkers(selectedRoute.path);
@@ -449,7 +393,7 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
 
     // ================= WEATHER MARKERS =================
-    private void showWeatherMarkers(List<LatLng> path) {
+    private void showWeatherMarkers(List<GeoPoint> path) {
 
         if (path == null || path.size() < 2) return;
 
@@ -471,11 +415,11 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
 
-    private void fetchAndShowWeatherMarker(LatLng point, String title) {
+    private void fetchAndShowWeatherMarker(GeoPoint point, String title){
 
-        String url = "https://api.weatherapi.com/v1/current.json"
-                + "?key=" + getString(R.string.weatherapi_api_key)
-                + "&q=" + point.latitude + "," + point.longitude;
+        String url = "https://api.weatherapi.com/v1/current.json?key="
+                + getString(R.string.weatherapi_api_key)
+                + "&q=" + point.getLatitude() + "," + point.getLongitude();
 
         Request request = new Request.Builder().url(url).build();
 
@@ -496,10 +440,13 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
                         .get("text").getAsString();
 
                 runOnUiThread(() -> {
-                    Marker m = googleMap.addMarker(new MarkerOptions()
-                            .position(point)
-                            .title(title)
-                            .snippet(temp + "°C | " + condition));
+                    Marker m = new Marker(mapView);
+                    m.setPosition(point);
+                    m.setTitle(title);
+                    m.setSubDescription(temp + "°C | " + condition);
+                    mapView.getOverlays().add(m);
+
+
                     weatherMarkers.add(m);
                 });
             }
@@ -507,20 +454,23 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
     }
 
     // ================= PLACES =================
-    private void showPlacesAlongRoute(List<LatLng> path) {
+    private void showPlacesAlongRoute(List<GeoPoint> path) {
 
         int step = Math.max(1, path.size() / 5);
 
         for (int i = 0; i < path.size(); i += step) {
 
-            LatLng p = path.get(i);
 
-            Marker m = googleMap.addMarker(new MarkerOptions()
-                    .position(p)
-                    .title("Nearby Place")
-                    .snippet("Temple / Hospital / Fuel"));
+            GeoPoint p = path.get(i);
 
+            Marker m = new Marker(mapView);
+            m.setPosition(p);
+            m.setTitle("Nearby Place");
+            m.setSubDescription("Temple / Hospital / Fuel");
+
+            mapView.getOverlays().add(m);
             placeMarkers.add(m);
+
         }
     }
 
@@ -597,9 +547,9 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
 
 
     // ================= POLYLINE DECODER =================
-    private List<LatLng> decodePolyline(String encoded) {
+    private List<GeoPoint> decodePolyline(String encoded) {
 
-        List<LatLng> poly = new ArrayList<>();
+        List<GeoPoint> poly = new ArrayList<>();
         int index = 0, lat = 0, lng = 0;
 
         while (index < encoded.length()) {
@@ -621,13 +571,14 @@ public class MainActivity extends AppCompatActivity implements OnMapReadyCallbac
             } while (b >= 0x20);
             lng += ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
 
-            poly.add(new LatLng(lat / 1E5, lng / 1E5));
+            poly.add(new GeoPoint(lat / 1E5, lng / 1E5));
         }
+
         return poly;
     }
 
     static class RouteInfo {
-        List<LatLng> path;
+        List<GeoPoint> path;
         int duration;
         int distance;
         int weatherRisk;

@@ -6,14 +6,11 @@
     android:layout_height="match_parent"
     tools:context=".MainActivity">
 
-    <!-- Google Map -->
-    <fragment
+    <org.osmdroid.views.MapView
         android:id="@+id/map"
-        android:name="com.google.android.gms.maps.SupportMapFragment"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Top overlay -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -21,118 +18,27 @@
         android:orientation="vertical"
         android:padding="12dp"
         android:background="#CCFFFFFF">
-        <TextView
-            android:id="@+id/txtSpeed"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Speed: 0 km/h"
-            android:textSize="18sp"
-            android:textColor="#000000"
-            android:padding="8dp"
-            android:background="#AAFFFFFF"/>
 
-        <AutoCompleteTextView
+        <EditText
             android:id="@+id/sourceEditText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Enter Source City"
-            android:textColor="#000000"
-            android:textColorHint="#666666"
-            android:background="@android:drawable/edit_text"
-            android:padding="10dp"
-            android:inputType="text"
-            android:completionThreshold="1"/>
+            android:hint="Enter Source"/>
 
-        <AutoCompleteTextView
+        <EditText
             android:id="@+id/destinationEditText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Enter Destination City"
-            android:textColor="#000000"
-            android:textColorHint="#666666"
-            android:layout_marginTop="8dp"
-            android:background="@android:drawable/edit_text"
-            android:padding="10dp"
-            android:inputType="text"
-            android:completionThreshold="1"/>
+            android:hint="Enter Destination"
+            android:layout_marginTop="8dp"/>
 
         <Button
             android:id="@+id/routeButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Analyze Routes"
+            android:text="Show Route"
             android:layout_marginTop="10dp"/>
+
     </LinearLayout>
-
-    <!-- Bottom route selection options (UNCHANGED) -->
-    <LinearLayout
-        android:id="@+id/routeOptionsLayout"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:orientation="horizontal"
-        android:padding="8dp"
-        android:gravity="center"
-        android:background="#EEFFFFFF"
-        android:visibility="gone">
-
-        <Button
-            android:id="@+id/btnWeatherRoute"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Weather Safe"/>
-
-        <Button
-            android:id="@+id/btnFastestRoute"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="6dp"
-            android:text="Fastest"/>
-
-        <Button
-            android:id="@+id/btnTrafficRoute"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Fuel Efficient"/>
-    </LinearLayout>
-
-    <!-- Bottom justification popup (NEW, subtle addition) -->
-    <LinearLayout
-        android:id="@+id/justificationLayout"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:orientation="vertical"
-        android:padding="16dp"
-        android:background="#FFFFFF"
-        android:elevation="12dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/tvRouteType"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Route Type"
-            android:textStyle="bold"
-            android:textSize="18sp"
-            android:textColor="#000000"/>
-
-        <TextView
-            android:id="@+id/tvRouteDetails"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Route details will appear here"
-            android:textColor="#444444"/>
-    </LinearLayout>
-    <!-- Bottom Sheet container -->
-    <FrameLayout
-        android:id="@+id/bottomSheetContainer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
 
 </FrameLayout>
