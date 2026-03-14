@@ -6,8 +6,10 @@
     android:layout_height="match_parent"
     tools:context=".MainActivity">
 
-    <org.osmdroid.views.MapView
+    <!-- Google Map -->
+    <fragment
         android:id="@+id/map"
+        android:name="com.google.android.gms.maps.SupportMapFragment"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
@@ -38,6 +40,35 @@
             android:layout_height="wrap_content"
             android:text="Show Route"
             android:layout_marginTop="10dp"/>
+        <LinearLayout
+            android:id="@+id/routeOptionsLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            android:layout_marginTop="10dp">
+
+            <Button
+                android:id="@+id/btnWeatherRoute"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Weather Safe"/>
+
+            <Button
+                android:id="@+id/btnFastestRoute"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Fastest"/>
+
+            <Button
+                android:id="@+id/btnFuelRoute"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Fuel"/>
+        </LinearLayout>
 
     </LinearLayout>
 

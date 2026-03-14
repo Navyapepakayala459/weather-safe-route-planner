@@ -61,6 +61,7 @@ public class MainActivity extends AppCompatActivity  {
 
     private TextView txtSpeed;
 
+
     private MapView mapView;
     private final OkHttpClient client = new OkHttpClient();
 
@@ -74,42 +75,49 @@ public class MainActivity extends AppCompatActivity  {
     private String currentMode = "FASTEST";
 
 
+
+
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
         Configuration.getInstance().setUserAgentValue(getPackageName());
-        routeOptionsLayout = findViewById(R.id.routeOptionsLayout);
-        btnWeatherRoute = findViewById(R.id.btnWeatherRoute);
-        btnFastestRoute = findViewById(R.id.btnFastestRoute);
-        btnFuelRoute = findViewById(R.id.btnFuelRoute);
-        setContentView(R.layout.activity_main);
+
+        setContentView(R.layout.activity_main); // MUST COME FIRST
+
+        // Map
         mapView = findViewById(R.id.map);
         mapView.setMultiTouchControls(true);
 
-
-
-
-
-
-
-
+        // EditTexts
         sourceEditText = findViewById(R.id.sourceEditText);
         destinationEditText = findViewById(R.id.destinationEditText);
+
+        // Buttons
         routeButton = findViewById(R.id.routeButton);
+        btnWeatherRoute = findViewById(R.id.btnWeatherRoute);
+        btnFastestRoute = findViewById(R.id.btnFastestRoute);
+        btnFuelRoute = findViewById(R.id.btnFuelRoute);
 
-
-
+        // Layout
+        routeOptionsLayout = findViewById(R.id.routeOptionsLayout);
 
         routeOptionsLayout.setVisibility(View.GONE);
 
         routeButton.setOnClickListener(v -> {
+
             if (sourceEditText.getText().toString().isEmpty()
                     || destinationEditText.getText().toString().isEmpty()) {
+
                 Toast.makeText(this, "Enter source and destination", Toast.LENGTH_SHORT).show();
                 return;
             }
-            drawRoutes(sourceEditText.getText().toString(),
-                    destinationEditText.getText().toString());
+
+            drawRoutes(
+                    sourceEditText.getText().toString(),
+                    destinationEditText.getText().toString()
+            );
         });
 
         btnWeatherRoute.setOnClickListener(v -> {
@@ -126,6 +134,8 @@ public class MainActivity extends AppCompatActivity  {
             currentMode = "FUEL";
             showFuelEfficientRoute();
         });
+
+        // Location permission
         if (ContextCompat.checkSelfPermission(this,
                 Manifest.permission.ACCESS_FINE_LOCATION)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -134,8 +144,12 @@ public class MainActivity extends AppCompatActivity  {
                     new String[]{Manifest.permission.ACCESS_FINE_LOCATION},
                     101);
         }
-
     }
+
+
+
+
+
     private void startSpeedUpdates() {
 
         if (ActivityCompat.checkSelfPermission(this,
