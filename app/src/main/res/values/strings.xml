@@ -2,5 +2,7 @@
     <string name="app_name">Weather Safe</string>
     <string name="weatherapi_api_key">28ec881162da41008e393245262501</string>
 
+        <string name="select_vehicle">Select Vehicle</string>
+        <string name="select_fuel">Select Fuel Type</string>
 
 </resources>
