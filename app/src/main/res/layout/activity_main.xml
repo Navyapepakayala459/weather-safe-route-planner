@@ -21,19 +21,28 @@
 
         <EditText
             android:id="@+id/sourceEditText"
-            android:hint="Source"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"/>
+            android:layout_height="wrap_content"
+            android:hint="Enter Source"
+            android:textColor="#000000"
+            android:textColorHint="#888888"
+            android:background="@android:drawable/edit_text"
+            />
 
         <EditText
             android:id="@+id/destinationEditText"
-            android:hint="Destination"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"/>
+            android:layout_height="wrap_content"
+            android:hint="Enter Destination"
+            android:layout_marginTop="8dp"
+            android:textColor="#000000"
+            android:textColorHint="#888888"
+            android:background="@android:drawable/edit_text"
+            />
 
         <Button
             android:id="@+id/routeButton"
-            android:text="Show Route"
+            android:text="Analyze Routes"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"/>
     </LinearLayout>

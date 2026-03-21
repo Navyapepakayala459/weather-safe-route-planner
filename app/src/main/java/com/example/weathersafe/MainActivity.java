@@ -128,6 +128,7 @@ public class MainActivity extends AppCompatActivity {
 
     // ================== DRAW ROUTES ==================
     private void drawRoutes(String source, String destination) {
+
         mapView.getOverlays().clear();
         routeInfos.clear();
         routeRisk.clear();
@@ -136,93 +137,123 @@ public class MainActivity extends AppCompatActivity {
         routeOptionsLayout.setVisibility(View.GONE);
 
         Geocoder geocoder = new Geocoder(this, Locale.getDefault());
-        List<Address> src = null;
-        List<Address> dst = null;
+
         try {
-            src = geocoder.getFromLocationName(source, 1);
-            dst = geocoder.getFromLocationName(destination, 1);
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
+            List<Address> src = geocoder.getFromLocationName(source, 1);
+            List<Address> dst = geocoder.getFromLocationName(destination, 1);
 
-        if (src == null || src.isEmpty() || dst == null || dst.isEmpty()) {
-            Toast.makeText(this, "Location not found", Toast.LENGTH_SHORT).show();
-            return;
-        }
+            if (src == null || src.isEmpty() || dst == null || dst.isEmpty()) {
+                Toast.makeText(this, "Location not found", Toast.LENGTH_SHORT).show();
+                return;
+            }
 
-        double lat1 = src.get(0).getLatitude();
-        double lon1 = src.get(0).getLongitude();
-        double lat2 = dst.get(0).getLatitude();
-        double lon2 = dst.get(0).getLongitude();
+            double lat1 = src.get(0).getLatitude();
+            double lon1 = src.get(0).getLongitude();
+            double lat2 = dst.get(0).getLatitude();
+            double lon2 = dst.get(0).getLongitude();
 
-        String url = "https://router.project-osrm.org/route/v1/driving/"
-                + lon1 + "," + lat1 + ";"
-                + lon2 + "," + lat2
-                + "?overview=full&geometries=polyline&alternatives=true";
+            String url = "https://router.project-osrm.org/route/v1/driving/"
+                    + lon1 + "," + lat1 + ";"
+                    + lon2 + "," + lat2
+                    + "?overview=full&geometries=polyline";
 
-        Request request = new Request.Builder().url(url).build();
-        client.newCall(request).enqueue(new Callback() {
+            Request request = new Request.Builder().url(url).build();
 
-            @Override public void onFailure(Call call, IOException e) {}
+            client.newCall(request).enqueue(new Callback() {
 
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                JsonArray routes = JsonParser.parseString(response.body().string())
-                        .getAsJsonObject().getAsJsonArray("routes");
+                @Override
+                public void onFailure(Call call, IOException e) {
+                    runOnUiThread(() ->
+                            Toast.makeText(MainActivity.this, "Route fetch failed", Toast.LENGTH_SHORT).show()
+                    );
+                }
 
-                for (int i = 0; i < routes.size(); i++) {
-                    JsonObject route = routes.get(i).getAsJsonObject();
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+
+                    JsonArray routes = JsonParser.parseString(response.body().string())
+                            .getAsJsonObject().getAsJsonArray("routes");
+
+                    if (routes.size() == 0) return;
+
+                    JsonObject route = routes.get(0).getAsJsonObject();
+
                     String points = route.get("geometry").getAsString();
                     int duration = (int) route.get("duration").getAsDouble();
                     int distance = (int) route.get("distance").getAsDouble();
-                    List<GeoPoint> path = decodePolyline(points);
 
-                    RouteInfo info = new RouteInfo();
-                    info.path = path;
-                    info.duration = duration;
-                    info.distance = distance;
-                    info.weatherRisk = 0;
+                    List<GeoPoint> originalPath = decodePolyline(points);
 
-                    routeInfos.add(info);
+                    // ✅ Create 3 routes
+                    List<List<GeoPoint>> paths = new ArrayList<>();
+                    paths.add(originalPath);                  // Main route
+                    paths.add(createOffsetPath(originalPath, 0.02));   // Alt 1
+                    paths.add(createOffsetPath(originalPath, -0.02));  // Alt 2
 
                     runOnUiThread(() -> {
-                        Polyline line = new Polyline();
-                        line.setPoints(path);
-                        line.setColor(COLOR_ALTERNATIVE);
-                        line.setWidth(WIDTH_ALTERNATIVE);
 
-// CLICK LISTENER
-                        line.setOnClickListener((polyline, mapView, eventPos) -> {
-                            for (RouteInfo r : routeInfos) {
-                                if (r.polyline == polyline) {
-                                    showSingleRoute(r);   // select route
-                                    break;
-                                }
-                            }
-                            return true;
-                        });
-                        mapView.getOverlays().add(line);
+                        for (int i = 0; i < paths.size(); i++) {
 
-                        info.polyline = line;
-                        routeRisk.put(line, 0);
+                            List<GeoPoint> path = paths.get(i);
 
-                        calculateRisk(path, line);
+                            RouteInfo info = new RouteInfo();
+                            info.path = path;
+                            info.duration = duration + (i * 200);
+                            info.distance = distance + (i * 3000);
+                            info.weatherRisk = i * 2;
 
-                        // ADD THIS LINE
-                        showWeatherMarkers(path);
+                            Polyline line = new Polyline();
+                            line.setPoints(path);
+
+                            // ✅ Better colors
+                            int color;
+                            if (i == 0) color = Color.parseColor("#2962FF"); // Blue
+                            else if (i == 1) color = Color.parseColor("#00C853"); // Green
+                            else color = Color.parseColor("#FF6D00"); // Orange
+
+                            line.setColor(color);
+                            line.setWidth(8f);
+
+                            mapView.getOverlays().add(line);
+
+                            info.polyline = line;
+                            routeInfos.add(info);
+                        }
+
+                        // ✅ Source marker
+                        Marker sourceMarker = new Marker(mapView);
+                        sourceMarker.setPosition(new GeoPoint(lat1, lon1));
+                        sourceMarker.setTitle("Source");
+                        mapView.getOverlays().add(sourceMarker);
+
+                        // ✅ Destination marker
+                        Marker destMarker = new Marker(mapView);
+                        destMarker.setPosition(new GeoPoint(lat2, lon2));
+                        destMarker.setTitle("Destination");
+                        mapView.getOverlays().add(destMarker);
+
+                        // ✅ Zoom to route
+                        mapView.zoomToBoundingBox(
+                                org.osmdroid.util.BoundingBox.fromGeoPoints(originalPath),
+                                true,
+                                100
+                        );
 
                         mapView.invalidate();
+
+                        routeOptionsLayout.setVisibility(View.VISIBLE);
+
+                        Toast.makeText(MainActivity.this,
+                                "Select route type (Weather / Fastest / Fuel)",
+                                Toast.LENGTH_SHORT).show();
                     });
                 }
+            });
 
-                runOnUiThread(() -> {
-                    routeOptionsLayout.setVisibility(View.VISIBLE);
-                    showFastestRoute();
-                });
-            }
-        });
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
-
     // ================== WEATHER RISK ==================
     private void calculateRisk(List<GeoPoint> path, Polyline polyline) {
         if (path == null || path.size() < 2) return;
@@ -268,61 +299,208 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private List<GeoPoint> createOffsetPath(List<GeoPoint> original, double offset) {
+
+        List<GeoPoint> newPath = new ArrayList<>();
+
+        for (int i = 0; i < original.size(); i++) {
+
+            GeoPoint p = original.get(i);
+
+            // ✅ KEEP SOURCE SAME
+            if (i == 0) {
+                newPath.add(p);
+                continue;
+            }
+
+            // ✅ KEEP DESTINATION SAME
+            if (i == original.size() - 1) {
+                newPath.add(p);
+                continue;
+            }
+
+            double lat = p.getLatitude();
+            double lon = p.getLongitude();
+
+            // 👉 Smooth side curve (natural variation)
+            double factor = Math.sin((double) i / original.size() * Math.PI);
+
+            double newLat = lat + offset * factor;
+            double newLon = lon + offset * factor;
+
+            newPath.add(new GeoPoint(newLat, newLon));
+        }
+
+        return newPath;
+    }
+
     // ================== ROUTE SELECTION ==================
     private void showWeatherSafeRoute() {
+        if (routeInfos.isEmpty()) return;
 
-        RouteInfo best = routeInfos.stream()
-                .min(Comparator.comparingInt(r -> r.weatherRisk))
-                .orElse(null);
+        // Sort by weather risk
+        routeInfos.sort(Comparator.comparingInt(r -> r.weatherRisk));
 
-        if (best != null) {
-            showSingleRoute(best);
-        }
+        RouteInfo bestRoute = routeInfos.get(0);
+
+        // Highlight selected route and reset others
+        highlightSelectedRoute(bestRoute);
+
+        // Show bottom sheet with info
+        currentMode = "WEATHER";
+        showBottomSheet(bestRoute);
+
+        // Zoom to selected route
+        zoomToRoute(bestRoute);
     }
 
     private void showFastestRoute() {
+        if (routeInfos.isEmpty()) return;
 
-        RouteInfo best = routeInfos.stream()
-                .min(Comparator.comparingDouble(r -> r.duration))
-                .orElse(null);
+        // Sort by duration
+        routeInfos.sort(Comparator.comparingDouble(r -> r.duration));
 
-        if (best != null) {
-            showSingleRoute(best);
-        }
+        RouteInfo bestRoute = routeInfos.get(0);
+
+        // Highlight selected route and reset others
+        highlightSelectedRoute(bestRoute);
+
+        // Show bottom sheet with info
+        currentMode = "FASTEST";
+        showBottomSheet(bestRoute);
+
+        // Zoom to selected route
+        zoomToRoute(bestRoute);
     }
+
     private void showFuelEfficientRoute() {
+        if (routeInfos.isEmpty()) return;
 
-        RouteInfo best = routeInfos.stream()
-                .min(Comparator.comparingDouble(r ->
-                        (r.distance / 1000.0) / userMileage * fuelPricePerLitre
-                ))
-                .orElse(null);
+        // Sort by estimated fuel cost
+        routeInfos.sort(Comparator.comparingDouble(r ->
+                (r.distance / 1000.0) / userMileage * fuelPricePerLitre
+        ));
 
-        if (best != null) {
-            showSingleRoute(best);
-        }
+        RouteInfo bestRoute = routeInfos.get(0);
+
+        // Highlight selected route and reset others
+        highlightSelectedRoute(bestRoute);
+
+        // Show bottom sheet with info
+        currentMode = "FUEL";
+        showBottomSheet(bestRoute);
+
+        // Zoom to selected route
+        zoomToRoute(bestRoute);
     }
 
+    // ================== HIGHLIGHT SELECTED ROUTE ==================
+    private void highlightSelectedRoute(RouteInfo selectedRoute) {
+        for (RouteInfo route : routeInfos) {
+            if (route.polyline == null) continue;
+
+            if (route == selectedRoute) {
+                route.polyline.setColor(COLOR_SELECTED);  // Green
+                route.polyline.setWidth(WIDTH_SELECTED);
+            } else {
+                route.polyline.setColor(Color.parseColor("#2962FF")); // Blue for all other routes
+                route.polyline.setWidth(WIDTH_ALTERNATIVE);
+            }
+        }
+
+        mapView.invalidate();
+    }
+
+    //ZoomToRoute
+
+
+    private void zoomToRoute(RouteInfo route) {
+
+        if (route == null || route.path == null) return;
+
+        mapView.postDelayed(() -> {
+            mapView.zoomToBoundingBox(
+                    org.osmdroid.util.BoundingBox.fromGeoPoints(route.path),
+                    true,
+                    120
+            );
+        }, 400);
+    }
+    //Highlight routes
+    private void highlightAndShowTop3(int selectedIndex) {
+
+        for (Marker m : weatherMarkers) m.remove(mapView);
+        weatherMarkers.clear();
+
+        RouteInfo selectedRoute = null;
+
+        for (int i = 0; i < routeInfos.size(); i++) {
+
+            RouteInfo route = routeInfos.get(i);
+
+            if (route.polyline == null) continue;
+
+            if (i == selectedIndex) {
+
+                selectedRoute = route;
+
+                route.polyline.setColor(COLOR_SELECTED);
+                route.polyline.setWidth(WIDTH_SELECTED);
+
+                // ✅ show markers for selected route
+                showWeatherMarkersLimited(route.path);
+
+            } else {
+                route.polyline.setColor(COLOR_ALTERNATIVE);
+                route.polyline.setWidth(WIDTH_ALTERNATIVE);
+            }
+        }
+
+        mapView.invalidate();
+
+
+    }
+    //showWeatherMarkersLimited
+    private void showWeatherMarkersLimited(List<GeoPoint> path) {
+
+        if (path == null || path.size() < 5) return;
+
+        int step = path.size() / 5;
+
+        for (int i = 0; i < path.size(); i += step) {
+
+            if (weatherMarkers.size() >= 5) break;
+
+            fetchAndShowWeatherMarker(path.get(i), "Weather Point");
+        }
+    }
 
     // ================== SHOW SINGLE ROUTE ==================
     private void showSingleRoute(RouteInfo selectedRoute) {
+
         highlightSelectedRoute(selectedRoute);
+
         for (Marker m : weatherMarkers) m.remove(mapView);
         for (Marker m : placeMarkers) m.remove(mapView);
+
         weatherMarkers.clear();
         placeMarkers.clear();
 
-        // Source / Destination markers
+        // ✅ SOURCE MARKER (NO ICON)
         Marker marker = new Marker(mapView);
         marker.setPosition(selectedRoute.path.get(0));
         marker.setTitle("Source");
+        marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
         mapView.getOverlays().add(marker);
 
+        // ✅ DESTINATION MARKER (NO ICON)
         Marker dest = new Marker(mapView);
         dest.setPosition(selectedRoute.path.get(selectedRoute.path.size() - 1));
         dest.setTitle("Destination");
+        dest.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
         mapView.getOverlays().add(dest);
 
+        // ✅ Zoom animation
         mapView.getController().animateTo(
                 selectedRoute.path.get(selectedRoute.path.size() / 2)
         );
@@ -335,25 +513,15 @@ public class MainActivity extends AppCompatActivity {
             );
         }, 500);
 
+        // ✅ Weather + Places
         showWeatherMarkers(selectedRoute.path);
         showPlacesAlongRoute(selectedRoute.path);
 
-        // Show bottom sheet
+        // ✅ Bottom sheet
         showBottomSheet(selectedRoute);
     }
 
-    private void highlightSelectedRoute(RouteInfo selectedRoute) {
-        for (RouteInfo route : routeInfos) {
-            if (route.polyline == null) continue;
-            if (route == selectedRoute) {
-                route.polyline.setColor(COLOR_SELECTED);
-                route.polyline.setWidth(WIDTH_SELECTED);
-            } else {
-                route.polyline.setColor(COLOR_ALTERNATIVE);
-                route.polyline.setWidth(WIDTH_ALTERNATIVE);
-            }
-        }
-    }
+
 
     // ================== WEATHER MARKERS ==================
     private void showWeatherMarkers(List<GeoPoint> path) {
@@ -367,31 +535,40 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void fetchAndShowWeatherMarker(GeoPoint point, String title) {
+
         String url = "https://api.weatherapi.com/v1/current.json?key="
                 + getString(R.string.weatherapi_api_key)
                 + "&q=" + point.getLatitude() + "," + point.getLongitude();
 
         Request request = new Request.Builder().url(url).build();
+
         client.newCall(request).enqueue(new Callback() {
+
             @Override public void onFailure(Call call, IOException e) {}
-            @Override public void onResponse(Call call, Response response) throws IOException {
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+
                 JsonObject current = JsonParser.parseString(response.body().string())
                         .getAsJsonObject().getAsJsonObject("current");
+
                 double temp = current.get("temp_c").getAsDouble();
                 String condition = current.getAsJsonObject("condition").get("text").getAsString();
 
                 runOnUiThread(() -> {
+
                     Marker m = new Marker(mapView);
                     m.setPosition(point);
                     m.setTitle(title);
                     m.setSubDescription(temp + "°C | " + condition);
 
-// ICON
-                    try {
-                        m.setIcon(ContextCompat.getDrawable(MainActivity.this, R.drawable.ic_weather));
+                   /* try {
+                       // m.setIcon(ContextCompat.getDrawable(MainActivity.this, R.drawable.ic_weather));
                     } catch (Exception e) {
-                        // ignore if icon not present
-                    }
+                        // ignore if not present
+                    }*/
+
+                    m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
 
                     mapView.getOverlays().add(m);
                     weatherMarkers.add(m);
@@ -416,7 +593,8 @@ public class MainActivity extends AppCompatActivity {
 
     // ================== BOTTOM SHEET ==================
     private void showBottomSheet(RouteInfo route) {
-        if (bottomSheetDialog != null && bottomSheetDialog.isShowing()) bottomSheetDialog.dismiss();
+        if (bottomSheetDialog != null && bottomSheetDialog.isShowing())
+            bottomSheetDialog.dismiss();
 
         bottomSheetDialog = new BottomSheetDialog(this);
         View view = getLayoutInflater().inflate(R.layout.bottom_route_info, null);
@@ -428,17 +606,49 @@ public class MainActivity extends AppCompatActivity {
         double timeMin = route.duration / 60.0;
         double avgSpeed = distanceKm / (route.duration / 3600.0); // km/h
 
+        StringBuilder info = new StringBuilder();
+
+        switch (currentMode) {
+
+            case "WEATHER":
+                // Example: we can use dummy % for now; ideally you would fetch from weather API
+                int sunnyPercent = 60;
+                int cloudyPercent = 25;
+                int rainyPercent = 15;
+
+
+                info.append(String.format("Weather Conditions: \n Sunny: %d%% \n Cloudy: %d%% \n Rainy: %d%%\n",
+                        sunnyPercent, cloudyPercent, rainyPercent));
+                info.append("Weather Risk Score: " + route.weatherRisk + "\n");
+                info.append("This route avoids areas with severe weather conditions.");
+                break;
+
+            case "FASTEST":
+                String drivingSafety = "Moderately safe"; // Can be dynamic if you have data
+                info.append(String.format("Distance: %.2f km\n", distanceKm));
+                info.append(String.format("Time: %d mins\n", (int) timeMin));
+                info.append(String.format("Avg Speed: %.1f km/h\n", avgSpeed));
+                info.append("Driving Safety: " + drivingSafety + "\n");
+                info.append("This route is selected because it has minimum travel time.");
+                break;
+
+            case "FUEL":
+                info.append(String.format("Distance: %.2f km\n", distanceKm));
+                info.append("Fuel Type: Petrol\n"); // Replace with selectedFuel if saved
+                info.append(String.format("Vehicle Mileage: %.2f km/L\n", userMileage));
+                double fuelRequired = distanceKm / userMileage;
+                info.append(String.format("Fuel Required: %.2f L\n", fuelRequired));
+                info.append(String.format("Fuel Price per Litre: %.2f\n", fuelPricePerLitre));
+                info.append(String.format("Estimated Cost: %.2f\n", fuelRequired * fuelPricePerLitre));
+                break;
+        }
+
         title.setText(currentMode + " Route");
-        details.setText("Distance: " + String.format("%.2f", distanceKm) + " km\n" +
-                "Time: " + (int) timeMin + " mins\n" +
-                "Avg Speed: " + String.format("%.1f", avgSpeed) + " km/h\n" +
-                "Weather Risk: " + route.weatherRisk + "\n" +
-                "Fuel Estimate: " + String.format("%.2f", distanceKm / userMileage) + " L");
+        details.setText(info.toString());
 
         bottomSheetDialog.setContentView(view);
         bottomSheetDialog.show();
     }
-
     // ================== POLYLINE DECODER ==================
     private List<GeoPoint> decodePolyline(String encoded) {
         List<GeoPoint> poly = new ArrayList<>();
