@@ -48,6 +48,7 @@ import android.location.Address;
 import android.location.Geocoder;
 
 public class MainActivity extends AppCompatActivity {
+    private static final String GRAPHOPPER_API_KEY = "34104635-d8f8-46b4-9721-2d61ef980a85";
 
     private static final int COLOR_SELECTED = 0xFF2E7D32; // Green
     private static final int COLOR_ALTERNATIVE = 0xFF1E88E5;
@@ -152,10 +153,17 @@ public class MainActivity extends AppCompatActivity {
             double lat2 = dst.get(0).getLatitude();
             double lon2 = dst.get(0).getLongitude();
 
-            String url = "https://router.project-osrm.org/route/v1/driving/"
-                    + lon1 + "," + lat1 + ";"
-                    + lon2 + "," + lat2
-                    + "?overview=full&geometries=polyline";
+            String url = "https://graphhopper.com/api/1/route?"
+                    + "point=" + lat1 + "," + lon1
+                    + "&point=" + lat2 + "," + lon2
+                    + "&vehicle=car"
+                    + "&locale=en"
+                    + "&calc_points=true"
+                    + "&algorithm=alternative_route"
+                    + "&alternative_route.max_paths=3"
+                    + "&alternative_route.max_weight_factor=1.6"
+                    + "&alternative_route.max_share_factor=0.5"
+                    + "&key=" + GRAPHOPPER_API_KEY;
 
             Request request = new Request.Builder().url(url).build();
 
@@ -172,40 +180,41 @@ public class MainActivity extends AppCompatActivity {
                 public void onResponse(Call call, Response response) throws IOException {
 
                     JsonArray routes = JsonParser.parseString(response.body().string())
-                            .getAsJsonObject().getAsJsonArray("routes");
+                            .getAsJsonObject().getAsJsonArray("paths");
+                    if (routes == null || routes.size() == 0) {
+                        runOnUiThread(() ->
+                                Toast.makeText(MainActivity.this, "No routes found", Toast.LENGTH_SHORT).show()
+                        );
+                        return;
+                    }
 
-                    if (routes.size() == 0) return;
 
-                    JsonObject route = routes.get(0).getAsJsonObject();
-
-                    String points = route.get("geometry").getAsString();
-                    int duration = (int) route.get("duration").getAsDouble();
-                    int distance = (int) route.get("distance").getAsDouble();
-
-                    List<GeoPoint> originalPath = decodePolyline(points);
-
-                    // ✅ Create 3 routes
-                    List<List<GeoPoint>> paths = new ArrayList<>();
-                    paths.add(originalPath);                  // Main route
-                    paths.add(createOffsetPath(originalPath, 0.02));   // Alt 1
-                    paths.add(createOffsetPath(originalPath, -0.02));  // Alt 2
 
                     runOnUiThread(() -> {
 
-                        for (int i = 0; i < paths.size(); i++) {
+                        for (int i = 0; i < routes.size(); i++) {
 
-                            List<GeoPoint> path = paths.get(i);
+                            JsonObject route = routes.get(i).getAsJsonObject();
+
+                            String points = route.get("points").getAsString();
+
+                            double distance = route.get("distance").getAsDouble();
+
+                            // convert ms → seconds
+                            double duration = route.get("time").getAsDouble() / 1000;
+
+                            List<GeoPoint> path = decodePolyline(points);
 
                             RouteInfo info = new RouteInfo();
                             info.path = path;
-                            info.duration = duration + (i * 200);
-                            info.distance = distance + (i * 3000);
-                            info.weatherRisk = i * 2;
+                            info.distance = distance;
+                            info.duration = duration;
+                            info.weatherRisk = 0;
 
                             Polyline line = new Polyline();
                             line.setPoints(path);
+                            routeRisk.put(line, 0);
 
-                            // ✅ Better colors
                             int color;
                             if (i == 0) color = Color.parseColor("#2962FF"); // Blue
                             else if (i == 1) color = Color.parseColor("#00C853"); // Green
@@ -218,35 +227,29 @@ public class MainActivity extends AppCompatActivity {
 
                             info.polyline = line;
                             routeInfos.add(info);
+
+                            // 🔥 IMPORTANT
+                            calculateRisk(path, line);
+                            // 🔥 IMPORTANT
+
                         }
 
-                        // ✅ Source marker
+                        // markers
                         Marker sourceMarker = new Marker(mapView);
                         sourceMarker.setPosition(new GeoPoint(lat1, lon1));
                         sourceMarker.setTitle("Source");
                         mapView.getOverlays().add(sourceMarker);
 
-                        // ✅ Destination marker
                         Marker destMarker = new Marker(mapView);
                         destMarker.setPosition(new GeoPoint(lat2, lon2));
                         destMarker.setTitle("Destination");
                         mapView.getOverlays().add(destMarker);
 
-                        // ✅ Zoom to route
-                        mapView.zoomToBoundingBox(
-                                org.osmdroid.util.BoundingBox.fromGeoPoints(originalPath),
-                                true,
-                                100
-                        );
-
                         mapView.invalidate();
-
                         routeOptionsLayout.setVisibility(View.VISIBLE);
+                    }); // Alt 2
 
-                        Toast.makeText(MainActivity.this,
-                                "Select route type (Weather / Fastest / Fuel)",
-                                Toast.LENGTH_SHORT).show();
-                    });
+
                 }
             });
 
@@ -254,18 +257,39 @@ public class MainActivity extends AppCompatActivity {
             e.printStackTrace();
         }
     }
+    private List<GeoPoint> getWeatherPoints(List<GeoPoint> path) {
+
+        List<GeoPoint> selectedPoints = new ArrayList<>();
+
+        if (path == null || path.size() < 10) {
+            selectedPoints.addAll(path);
+            return selectedPoints;
+        }
+
+        int totalPoints = path.size();
+
+        // always include source
+        selectedPoints.add(path.get(0));
+
+        // pick 4 middle points evenly
+        for (int i = 1; i <= 4; i++) {
+            int index = (i * totalPoints) / 5;
+            selectedPoints.add(path.get(index));
+        }
+
+        // always include destination
+        selectedPoints.add(path.get(totalPoints - 1));
+
+        return selectedPoints;
+    }
     // ================== WEATHER RISK ==================
     private void calculateRisk(List<GeoPoint> path, Polyline polyline) {
-        if (path == null || path.size() < 2) return;
-        int step = Math.max(1, path.size() / 5);
 
-        fetchWeatherRisk(path.get(0).getLatitude(), path.get(0).getLongitude(), polyline);
-        for (int i = step; i < path.size() - 1; i += step) {
-            GeoPoint p = path.get(i);
+        List<GeoPoint> points = getWeatherPoints(path);
+
+        for (GeoPoint p : points) {
             fetchWeatherRisk(p.getLatitude(), p.getLongitude(), polyline);
         }
-        GeoPoint dest = path.get(path.size() - 1);
-        fetchWeatherRisk(dest.getLatitude(), dest.getLongitude(), polyline);
     }
 
     private void fetchWeatherRisk(double lat, double lon, Polyline polyline) {
@@ -299,40 +323,6 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private List<GeoPoint> createOffsetPath(List<GeoPoint> original, double offset) {
-
-        List<GeoPoint> newPath = new ArrayList<>();
-
-        for (int i = 0; i < original.size(); i++) {
-
-            GeoPoint p = original.get(i);
-
-            // ✅ KEEP SOURCE SAME
-            if (i == 0) {
-                newPath.add(p);
-                continue;
-            }
-
-            // ✅ KEEP DESTINATION SAME
-            if (i == original.size() - 1) {
-                newPath.add(p);
-                continue;
-            }
-
-            double lat = p.getLatitude();
-            double lon = p.getLongitude();
-
-            // 👉 Smooth side curve (natural variation)
-            double factor = Math.sin((double) i / original.size() * Math.PI);
-
-            double newLat = lat + offset * factor;
-            double newLon = lon + offset * factor;
-
-            newPath.add(new GeoPoint(newLat, newLon));
-        }
-
-        return newPath;
-    }
 
     // ================== ROUTE SELECTION ==================
     private void showWeatherSafeRoute() {
@@ -343,17 +333,23 @@ public class MainActivity extends AppCompatActivity {
 
         RouteInfo bestRoute = routeInfos.get(0);
 
-        // Highlight selected route and reset others
+        // Highlight selected route (GREEN)
         highlightSelectedRoute(bestRoute);
 
-        // Show bottom sheet with info
+        // 🔥 REMOVE OLD MARKERS
+        for (Marker m : weatherMarkers) {
+            mapView.getOverlays().remove(m);
+        }
+        weatherMarkers.clear();
+
+        // ✅ SHOW WEATHER ONLY FOR BEST ROUTE
+        showWeatherMarkers(bestRoute.path);
+
         currentMode = "WEATHER";
         showBottomSheet(bestRoute);
 
-        // Zoom to selected route
         zoomToRoute(bestRoute);
     }
-
     private void showFastestRoute() {
         if (routeInfos.isEmpty()) return;
 
@@ -364,7 +360,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Highlight selected route and reset others
         highlightSelectedRoute(bestRoute);
-
+        showWeatherMarkers(bestRoute.path);
         // Show bottom sheet with info
         currentMode = "FASTEST";
         showBottomSheet(bestRoute);
@@ -385,6 +381,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Highlight selected route and reset others
         highlightSelectedRoute(bestRoute);
+        showWeatherMarkers(bestRoute.path);
 
         // Show bottom sheet with info
         currentMode = "FUEL";
@@ -420,9 +417,9 @@ public class MainActivity extends AppCompatActivity {
 
         mapView.postDelayed(() -> {
             mapView.zoomToBoundingBox(
-                    org.osmdroid.util.BoundingBox.fromGeoPoints(route.path),
+                    org.osmdroid.util.BoundingBox.fromGeoPoints(routeInfos.get(0).path),
                     true,
-                    120
+                    100
             );
         }, 400);
     }
@@ -525,15 +522,29 @@ public class MainActivity extends AppCompatActivity {
 
     // ================== WEATHER MARKERS ==================
     private void showWeatherMarkers(List<GeoPoint> path) {
-        if (path == null || path.size() < 2) return;
-        int step = Math.max(1, path.size() / 5);
+        for (Marker m : weatherMarkers) {
+            mapView.getOverlays().remove(m);
+        }
+        weatherMarkers.clear();
 
-        fetchAndShowWeatherMarker(path.get(0), "Source Weather");
-        for (int i = step; i < path.size() - 1; i += step)
-            fetchAndShowWeatherMarker(path.get(i), "Weather");
-        fetchAndShowWeatherMarker(path.get(path.size() - 1), "Destination Weather");
+        List<GeoPoint> points = getWeatherPoints(path);
+
+        for (int i = 0; i < points.size(); i++) {
+
+            GeoPoint p = points.get(i);
+
+            String title;
+
+            if (i == 0)
+                title = "Source Weather";
+            else if (i == points.size() - 1)
+                title = "Destination Weather";
+            else
+                title = "Weather Point " + i;
+
+            fetchAndShowWeatherMarker(p, title);
+        }
     }
-
     private void fetchAndShowWeatherMarker(GeoPoint point, String title) {
 
         String url = "https://api.weatherapi.com/v1/current.json?key="
