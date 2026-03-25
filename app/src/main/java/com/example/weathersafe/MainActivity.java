@@ -159,6 +159,8 @@ public class MainActivity extends AppCompatActivity {
                     + "&vehicle=car"
                     + "&locale=en"
                     + "&calc_points=true"
+                    + "&points_encoded=false"
+                    + "&elevation=true"
                     + "&algorithm=alternative_route"
                     + "&alternative_route.max_paths=3"
                     + "&alternative_route.max_weight_factor=1.6"
@@ -196,20 +198,36 @@ public class MainActivity extends AppCompatActivity {
 
                             JsonObject route = routes.get(i).getAsJsonObject();
 
-                            String points = route.get("points").getAsString();
+                            JsonObject pointsObj = route.getAsJsonObject("points");
+                            JsonArray coords = pointsObj.getAsJsonArray("coordinates");
+
+                            List<GeoPoint> path = new ArrayList<>();
+                            List<Double> elevations = new ArrayList<>();
+
+                            for (int j = 0; j < coords.size(); j++) {
+                                JsonArray point = coords.get(j).getAsJsonArray();
+
+                                double lon = point.get(0).getAsDouble();
+                                double lat = point.get(1).getAsDouble();
+                                double ele = point.get(2).getAsDouble();
+
+                                path.add(new GeoPoint(lat, lon));
+                                elevations.add(ele);
+                            }
 
                             double distance = route.get("distance").getAsDouble();
 
                             // convert ms → seconds
                             double duration = route.get("time").getAsDouble() / 1000;
 
-                            List<GeoPoint> path = decodePolyline(points);
+
 
                             RouteInfo info = new RouteInfo();
                             info.path = path;
                             info.distance = distance;
                             info.duration = duration;
                             info.weatherRisk = 0;
+                            info.elevations = elevations;
 
                             Polyline line = new Polyline();
                             line.setPoints(path);
@@ -323,6 +341,22 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+//=======================CALCULATEELEVATIONGAIN================
+private double calculateElevationGain(List<Double> elevations) {
+    double gain = 0;
+
+    for (int i = 1; i < elevations.size(); i++) {
+        double diff = elevations.get(i) - elevations.get(i - 1);
+
+        if (diff > 0) {
+            gain += diff;
+        }
+    }
+
+    return gain;
+}
+
+
 
     // ================== ROUTE SELECTION ==================
     private void showWeatherSafeRoute() {
@@ -354,7 +388,27 @@ public class MainActivity extends AppCompatActivity {
         if (routeInfos.isEmpty()) return;
 
         // Sort by duration
-        routeInfos.sort(Comparator.comparingDouble(r -> r.duration));
+        routeInfos.sort(Comparator.comparingDouble(r -> {
+
+            double distanceKm = r.distance / 1000.0;
+
+            // 🔥 Elevation factor
+            double elevationGain = calculateElevationGain(r.elevations);
+            double elevationFactor = 1 + (elevationGain / 1000.0) * 0.1;
+
+            // 🔥 Speed factor
+            double avgSpeed = distanceKm / (r.duration / 3600.0);
+            double speedFactor;
+
+            if (avgSpeed < 30) speedFactor = 1.2;
+            else if (avgSpeed > 80) speedFactor = 1.1;
+            else speedFactor = 1.0;
+
+            // 🔥 Final fuel
+            double fuel = (distanceKm / userMileage) * elevationFactor * speedFactor;
+
+            return fuel * fuelPricePerLitre;
+        }));
 
         RouteInfo bestRoute = routeInfos.get(0);
 
@@ -645,10 +699,25 @@ public class MainActivity extends AppCompatActivity {
 
             case "FUEL":
                 info.append(String.format("Distance: %.2f km\n", distanceKm));
-                info.append("Fuel Type: Petrol\n"); // Replace with selectedFuel if saved
+                info.append("Fuel Type: Petrol\n");
                 info.append(String.format("Vehicle Mileage: %.2f km/L\n", userMileage));
-                double fuelRequired = distanceKm / userMileage;
-                info.append(String.format("Fuel Required: %.2f L\n", fuelRequired));
+
+// 🔥 Elevation factor
+                double elevationGain = calculateElevationGain(route.elevations);
+                double elevationFactor = 1 + (elevationGain / 1000.0) * 0.05;
+
+// 🔥 DO NOT redeclare avgSpeed (already defined above)
+                double speedFactor;
+
+                if (avgSpeed < 30) speedFactor = 1.2;
+                else if (avgSpeed > 80) speedFactor = 1.1;
+                else speedFactor = 1.0;
+
+// 🔥 Final fuel calculation
+                double fuelRequired = (distanceKm / userMileage) * elevationFactor * speedFactor;
+
+                info.append(String.format("Elevation Gain: %.2f m\n", elevationGain));
+                info.append(String.format("Adjusted Fuel Required: %.2f L\n", fuelRequired));
                 info.append(String.format("Fuel Price per Litre: %.2f\n", fuelPricePerLitre));
                 info.append(String.format("Estimated Cost: %.2f\n", fuelRequired * fuelPricePerLitre));
                 break;
@@ -686,13 +755,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     class RouteInfo {
-
         List<GeoPoint> path;
+        List<Double> elevations; // 🔥 NEW
         double distance;
         double duration;
         int weatherRisk;
         Polyline polyline;
-
     }
 
     // ================== VEHICLE / FUEL DIALOG ==================
