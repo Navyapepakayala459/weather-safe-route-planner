@@ -54,6 +54,8 @@ public class MainActivity extends AppCompatActivity {
     private static final int COLOR_ALTERNATIVE = 0xFF1E88E5;
     private static final float WIDTH_SELECTED = 12f;
     private static final float WIDTH_ALTERNATIVE = 6f;
+    private int totalWeatherCalls = 0;
+    private int completedWeatherCalls = 0;
 
     private EditText sourceEditText, destinationEditText;
     private Button routeButton, btnWeatherRoute, btnFastestRoute, btnFuelRoute;
@@ -63,6 +65,7 @@ public class MainActivity extends AppCompatActivity {
     private final OkHttpClient client = new OkHttpClient();
     private final List<RouteInfo> routeInfos = new ArrayList<>();
     private final Map<Polyline, Integer> routeRisk = new HashMap<>();
+    private final Map<Polyline, Integer> routePointCount = new HashMap<>();
     private final List<Marker> weatherMarkers = new ArrayList<>();
     private final List<Marker> placeMarkers = new ArrayList<>();
 
@@ -131,6 +134,7 @@ public class MainActivity extends AppCompatActivity {
     private void drawRoutes(String source, String destination) {
 
         mapView.getOverlays().clear();
+        btnWeatherRoute.setEnabled(false);
         routeInfos.clear();
         routeRisk.clear();
         weatherMarkers.clear();
@@ -232,6 +236,7 @@ public class MainActivity extends AppCompatActivity {
                             Polyline line = new Polyline();
                             line.setPoints(path);
                             routeRisk.put(line, 0);
+                            routePointCount.put(line, 0);
 
                             int color;
                             if (i == 0) color = Color.parseColor("#2962FF"); // Blue
@@ -304,6 +309,10 @@ public class MainActivity extends AppCompatActivity {
     private void calculateRisk(List<GeoPoint> path, Polyline polyline) {
 
         List<GeoPoint> points = getWeatherPoints(path);
+        totalWeatherCalls = points.size();
+
+        completedWeatherCalls = 0;
+
 
         for (GeoPoint p : points) {
             fetchWeatherRisk(p.getLatitude(), p.getLongitude(), polyline);
@@ -326,16 +335,64 @@ public class MainActivity extends AppCompatActivity {
                 double temp = current.get("temp_c").getAsDouble();
 
                 int risk = routeRisk.getOrDefault(polyline, 0);
-                if (condition.toLowerCase().contains("rain")) risk += 5;
-                if (wind > 40) risk += 3;
-                if (temp > 40) risk += 2;
+                int count = routePointCount.getOrDefault(polyline, 0);
 
+// 🌡️ Temperature (VERY SENSITIVE)
+                double idealTemp = 25.0;
+                double tempDeviation = Math.abs(temp - idealTemp);
+
+// small changes also matter
+                double tempRisk = tempDeviation * 0.4;
+
+// 💨 Wind (continuous)
+                double windRisk = wind * 0.05;
+
+// 🌧️ Condition-based
+                double rainRisk = 0;
+                String cond = condition.toLowerCase();
+
+                if (cond.contains("storm") || cond.contains("thunder")) rainRisk = 7;
+                else if (cond.contains("heavy rain")) rainRisk = 6;
+                else if (cond.contains("rain")) rainRisk = 5;
+                else if (cond.contains("drizzle")) rainRisk = 3;
+                else if (cond.contains("cloud")) rainRisk = 1.5;
+                else if (cond.contains("fog") || cond.contains("mist")) rainRisk = 4;
+
+// 🌡️ Extreme penalty
+                double extremeRisk = 0;
+                if (temp > 40 || temp < 5) extremeRisk = 3;
+
+// 🔥 FINAL
+                double totalRisk = tempRisk + windRisk + rainRisk + extremeRisk;
+                totalRisk = Math.min(totalRisk, 15);
+
+// ✅ accumulate + count
+                risk += Math.round(totalRisk);
+                count++;
+
+// store
                 routeRisk.put(polyline, risk);
+                routePointCount.put(polyline, count);
+
+// ✅ FINAL AVERAGE (IMPORTANT FIX)
+                int avgRisk = risk / count;
+                completedWeatherCalls++;
+
                 for (RouteInfo r : routeInfos) {
                     if (r.polyline == polyline) {
-                        r.weatherRisk = risk;
+                        r.weatherRisk = avgRisk;
                         break;
                     }
+                }
+
+
+
+// ✅ CHECK IF ALL WEATHER CALLS DONE
+                if (completedWeatherCalls == totalWeatherCalls) {
+                    runOnUiThread(() -> {
+                        btnWeatherRoute.setEnabled(true);
+                        Toast.makeText(MainActivity.this, "Weather Ready", Toast.LENGTH_SHORT).show();
+                    });
                 }
             }
         });
@@ -677,13 +734,15 @@ private double calculateElevationGain(List<Double> elevations) {
 
             case "WEATHER":
                 // Example: we can use dummy % for now; ideally you would fetch from weather API
-                int sunnyPercent = 60;
-                int cloudyPercent = 25;
-                int rainyPercent = 15;
 
 
-                info.append(String.format("Weather Conditions: \n Sunny: %d%% \n Cloudy: %d%% \n Rainy: %d%%\n",
-                        sunnyPercent, cloudyPercent, rainyPercent));
+
+                int rain = Math.min(route.weatherRisk * 10, 100);
+                int cloudy = Math.min(100 - rain, 40);
+                int sunny = 100 - rain - cloudy;
+
+                info.append(String.format("Weather Conditions:\nSunny: %d%%\nCloudy: %d%%\nRainy: %d%%\n",
+                        sunny, cloudy, rain));
                 info.append("Weather Risk Score: " + route.weatherRisk + "\n");
                 info.append("This route avoids areas with severe weather conditions.");
                 break;
