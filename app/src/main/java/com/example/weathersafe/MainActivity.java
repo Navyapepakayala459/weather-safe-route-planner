@@ -48,8 +48,7 @@ import android.location.Address;
 import android.location.Geocoder;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String GRAPHOPPER_API_KEY = "34104635-d8f8-46b4-9721-2d61ef980a85";
-
+    private static final String GRAPHOPPER_API_KEY = BuildConfig.GRAPHOPPER_API_KEY;
     private static final int COLOR_SELECTED = 0xFF2E7D32; // Green
     private static final int COLOR_ALTERNATIVE = 0xFF1E88E5;
     private static final float WIDTH_SELECTED = 12f;
@@ -99,7 +98,6 @@ public class MainActivity extends AppCompatActivity {
         btnFuelRoute = findViewById(R.id.btnFuelRoute);
         routeOptionsLayout = findViewById(R.id.routeOptionsLayout);
         routeOptionsLayout.setVisibility(View.GONE);
-
         routeButton.setOnClickListener(v -> {
             if (sourceEditText.getText().toString().isEmpty() || destinationEditText.getText().toString().isEmpty()) {
                 Toast.makeText(this, "Enter source and destination", Toast.LENGTH_SHORT).show();
@@ -321,7 +319,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void fetchWeatherRisk(double lat, double lon, Polyline polyline) {
         String url = "https://api.weatherapi.com/v1/current.json?key="
-                + getString(R.string.weatherapi_api_key)
+                + BuildConfig.WEATHER_API_KEY
                 + "&q=" + lat + "," + lon;
 
         Request request = new Request.Builder().url(url).build();
@@ -659,7 +657,7 @@ private double calculateElevationGain(List<Double> elevations) {
     private void fetchAndShowWeatherMarker(GeoPoint point, String title) {
 
         String url = "https://api.weatherapi.com/v1/current.json?key="
-                + getString(R.string.weatherapi_api_key)
+                + BuildConfig.WEATHER_API_KEY
                 + "&q=" + point.getLatitude() + "," + point.getLongitude();
 
         Request request = new Request.Builder().url(url).build();
