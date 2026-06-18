@@ -844,7 +844,7 @@ private double calculateElevationGain(List<Double> elevations) {
         spinnerVehicle.setAdapter(vehicleAdapter);
 
         // -------- Fuel Dropdown Options --------
-        String[] fuels = {"Pet", "Diesel", "NG", "Electric"};
+        String[] fuels = {"Petrol", "Diesel", "CNG", "Electric"};
         ArrayAdapter<String> fuelAdapter = new ArrayAdapter<>(
                 this,
                 android.R.layout.simple_spinner_item,
